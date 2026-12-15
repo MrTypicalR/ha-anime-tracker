@@ -1,4 +1,4 @@
-"""Actions of the Anime Tracker integration: mark episodes as watched and change list status."""
+"""Actions of the Anime Tracker integration: mark episodes and chapters as done and change list status."""
 
 from __future__ import annotations
 
@@ -14,18 +14,34 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_ANIME_ID,
+    ATTR_CHAPTERS,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_COUNT,
     ATTR_EPISODES,
+    ATTR_IS_REREADING,
     ATTR_IS_REWATCHING,
+    ATTR_MANGA_ID,
     ATTR_SCORE,
     ATTR_STATUS,
+    ATTR_VOLUMES,
     DOMAIN,
+    SERVICE_ADD_CHAPTER,
     SERVICE_ADD_EPISODE,
     SERVICE_SET_LIST_STATUS,
+    SERVICE_SET_MANGA_LIST_STATUS,
 )
 from .coordinator import MyAnimeListCoordinator
-from .models import COMPLETED, LIST_STATUSES, WATCHING, AnimeEntry, progress_update
+from .models import (
+    COMPLETED,
+    LIST_STATUSES,
+    MANGA_STATUSES,
+    READING,
+    WATCHING,
+    AnimeEntry,
+    MangaEntry,
+    chapter_update,
+    progress_update,
+)
 
 _BASE = {
     vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -41,6 +57,24 @@ SET_LIST_STATUS_SCHEMA = vol.Schema(
         vol.Optional(ATTR_EPISODES): vol.All(vol.Coerce(int), vol.Range(min=0, max=100000)),
         vol.Optional(ATTR_SCORE): vol.All(vol.Coerce(int), vol.Range(min=0, max=10)),
         vol.Optional(ATTR_IS_REWATCHING): cv.boolean,
+    }
+)
+
+_MANGA_BASE = {
+    vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    vol.Required(ATTR_MANGA_ID): vol.All(vol.Coerce(int), vol.Range(min=1)),
+}
+ADD_CHAPTER_SCHEMA = vol.Schema(
+    {**_MANGA_BASE, vol.Optional(ATTR_COUNT, default=1): vol.All(vol.Coerce(int), vol.Range(min=-500, max=500))}
+)
+SET_MANGA_LIST_STATUS_SCHEMA = vol.Schema(
+    {
+        **_MANGA_BASE,
+        vol.Optional(ATTR_STATUS): vol.In(MANGA_STATUSES),
+        vol.Optional(ATTR_CHAPTERS): vol.All(vol.Coerce(int), vol.Range(min=0, max=100000)),
+        vol.Optional(ATTR_VOLUMES): vol.All(vol.Coerce(int), vol.Range(min=0, max=10000)),
+        vol.Optional(ATTR_SCORE): vol.All(vol.Coerce(int), vol.Range(min=0, max=10)),
+        vol.Optional(ATTR_IS_REREADING): cv.boolean,
     }
 )
 
@@ -120,6 +154,71 @@ async def _async_set_list_status(call: ServiceCall) -> ServiceResponse:
     return _response(entry) if call.return_response else None
 
 
+def _manga_response(entry: MangaEntry) -> dict[str, Any]:
+    return {
+        "manga_id": entry.id,
+        "title": entry.title,
+        "status": entry.list_status,
+        "chapters": entry.chapters_read,
+        "total_chapters": entry.num_chapters or None,
+        "volumes": entry.volumes_read,
+        "total_volumes": entry.num_volumes or None,
+        "score": entry.score,
+        "is_rereading": entry.is_rereading,
+    }
+
+
+async def _async_add_chapter(call: ServiceCall) -> ServiceResponse:
+    """Mark the next chapter(s) of a manga as read, or take them back with a negative count."""
+    count: int = call.data[ATTR_COUNT]
+    if count == 0:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="count_zero")
+    coordinator = _coordinator(call.hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    manga_id: int = call.data[ATTR_MANGA_ID]
+    async with coordinator.update_lock:
+        entry = await coordinator.async_get_manga(manga_id)
+        fields = chapter_update(entry, count, dt_util.now().date().isoformat())
+        entry = await coordinator.async_update_manga_list_status(manga_id, fields, allow_fallback=True)
+    return _manga_response(entry) if call.return_response else None
+
+
+async def _async_set_manga_list_status(call: ServiceCall) -> ServiceResponse:
+    """Set status, chapters, volumes, score or rereading of a manga."""
+    data = call.data
+    if not any(key in data for key in (ATTR_STATUS, ATTR_CHAPTERS, ATTR_VOLUMES, ATTR_SCORE, ATTR_IS_REREADING)):
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="nothing_to_change_manga")
+    coordinator = _coordinator(call.hass, data.get(ATTR_CONFIG_ENTRY_ID))
+    manga_id: int = data[ATTR_MANGA_ID]
+    today = dt_util.now().date().isoformat()
+    async with coordinator.update_lock:
+        entry = await coordinator.async_get_manga(manga_id)
+        fields: dict[str, Any] = {}
+        if ATTR_STATUS in data:
+            fields["status"] = data[ATTR_STATUS]
+        if ATTR_CHAPTERS in data:
+            chapters: int = data[ATTR_CHAPTERS]
+            fields["num_chapters_read"] = min(chapters, entry.num_chapters) if entry.num_chapters else chapters
+        if ATTR_VOLUMES in data:
+            volumes: int = data[ATTR_VOLUMES]
+            fields["num_volumes_read"] = min(volumes, entry.num_volumes) if entry.num_volumes else volumes
+        if ATTR_SCORE in data:
+            fields["score"] = data[ATTR_SCORE]
+        if ATTR_IS_REREADING in data:
+            fields["is_rereading"] = data[ATTR_IS_REREADING]
+        status = fields.get("status")
+        if status == COMPLETED:
+            if "num_chapters_read" not in fields and entry.num_chapters:
+                fields["num_chapters_read"] = entry.num_chapters
+            if "num_volumes_read" not in fields and entry.num_volumes:
+                fields["num_volumes_read"] = entry.num_volumes
+            if not entry.finish_date:
+                fields["finish_date"] = today
+        if status in (READING, COMPLETED) and not entry.start_date:
+            fields["start_date"] = today
+        entry = await coordinator.async_update_manga_list_status(manga_id, fields)
+    return _manga_response(entry) if call.return_response else None
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
@@ -135,5 +234,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_SET_LIST_STATUS,
         _async_set_list_status,
         schema=SET_LIST_STATUS_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_CHAPTER,
+        _async_add_chapter,
+        schema=ADD_CHAPTER_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_MANGA_LIST_STATUS,
+        _async_set_manga_list_status,
+        schema=SET_MANGA_LIST_STATUS_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )

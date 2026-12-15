@@ -1,22 +1,29 @@
 # Anime Tracker for Home Assistant
 
-An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) anime list: what you
-are watching, how far you are, when the next episodes air, and your statistics. Mark episodes as watched from
-the dashboard card, an automation or a voice assistant.
+An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) lists: what you
+are watching and reading, how far you are, when the next episodes air, what starts this season, and your
+statistics. Mark episodes and chapters as done from the dashboard card, an automation or a voice assistant,
+and get a push message when a new episode is out.
 
 ## Features
 
 - **Sensors**: Watching (with the list the card uses), Episodes to watch, Next episode (timestamp), Completed,
   Plan to watch, On hold, Days watched, Episodes watched and Mean score. Dropped and Entries on list are
   there too, disabled by default.
+- **Manga** (optional, on by default): Reading (with the list the card uses), Manga completed and Plan to read.
+- **This season** (optional, on by default): the most popular anime that start this season, and which of them
+  are on your list.
 - **Calendar** with the broadcasts of what you watch and the premieres of what you plan to watch.
 - **Event entity** that fires once when a new episode of something on your Watching list has aired and you
-  have not seen it yet. Handy for a notification.
+  have not seen it yet. Handy for automations.
+- **New-episode messages** (optional): a push message to the phones you choose, without writing an
+  automation. Tapping it can open a dashboard page.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
-  Watching and completes it after the last episode) and `anime_tracker.set_list_status`.
+  Watching and completes it after the last episode), `anime_tracker.set_list_status`,
+  `anime_tracker.add_chapter` (the same for manga chapters) and `anime_tracker.set_manga_list_status`.
 - **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
-  +1 button with undo, coming broadcasts and statistics. It follows your theme and language (English and
-  Dutch).
+  +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
+  watch) and statistics. It follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used.
@@ -42,7 +49,14 @@ configuration and restart Home Assistant.
 Keep your Client ID and Client Secret to yourself: the agreement does not allow sharing them. This
 integration does not ship an API client of its own.
 
-Options: update interval (default 15 minutes), English titles, and AniList broadcast times.
+Options:
+
+- Update interval (default 15 minutes), English titles, and AniList broadcast times.
+- Manga list and Anime of this season (both on by default). Switching one off removes its sensors.
+- Message for a new episode: switch it on, choose the phones (with the Home Assistant app), and optionally a
+  page to open when the message is tapped, such as `/lovelace/anime`. The message is in English:
+  "Frieren: episode 5 is out."
+
 
 ## Card
 
@@ -51,9 +65,12 @@ type: custom:anime-tracker-card
 title: Anime          # optional; empty hides it
 max_items: 12         # titles under Watching
 upcoming_days: 7      # days under Coming up
+season_items: 12      # anime under This season (those on your list come first)
 show_stats: true
 show_watching: true
 show_upcoming: true
+show_reading: true    # hidden when you read nothing
+show_season: true
 entry_id: ...         # only with more than one account
 ```
 
@@ -61,7 +78,7 @@ The card is also in the card picker, with a visual editor.
 
 ## Examples
 
-Notify when a new episode is out:
+Notify when a new episode is out, in your own words (the option in the integration does this too):
 
 ```yaml
 triggers:
@@ -80,6 +97,8 @@ actions:
 - Your list and statistics are fetched from MyAnimeList with your own login and stay in your own Home
   Assistant. The integration keeps them in memory; the recorder keeps the history of the entities, but not
   the long lists in their attributes.
+- The new-episode message goes through the Home Assistant app's push service, like every other push
+  message to that phone. It holds the title, the episode number and the cover link.
 - With the AniList option on, only the MyAnimeList IDs of anime you watch or plan to watch are sent to
   AniList, without your user name. Nothing is sent anywhere else.
 
@@ -99,8 +118,9 @@ MyAnimeList and AniList do not support this integration.
 
 - MyAnimeList requires PKCE with the plain method for logging in; the integration handles that itself.
 - Entities are found by the card through their translation key, so renaming them does not break the card.
-- `tests/test_models.py` tests the calculations without Home Assistant (`python tests/test_models.py`), and
-  `tests/card-preview.html` shows the card with made-up data.
+- `tests/test_models.py` tests the calculations without Home Assistant (`python tests/test_models.py`),
+  `tests/test_integration.py` runs in a real Home Assistant with `pytest-homeassistant-custom-component`
+  (Linux; see the GitHub workflow), and `tests/card-preview.html` shows the card with made-up data.
 
 ## License
 

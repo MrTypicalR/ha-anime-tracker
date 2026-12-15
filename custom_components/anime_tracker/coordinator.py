@@ -25,13 +25,34 @@ from .api import (
     MyAnimeListError,
     MyAnimeListRequestError,
 )
-from .const import CONF_ENGLISH_TITLES, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, SCHEDULE_REFRESH
-from .models import COMPLETED, AnimeEntry, Schedule, UserInfo, apply_list_status, apply_schedules, wants_anilist
+from .const import (
+    CONF_ENGLISH_TITLES,
+    CONF_MANGA,
+    CONF_SCAN_INTERVAL,
+    CONF_SEASON,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    SCHEDULE_REFRESH,
+    SEASON_REFRESH,
+)
+from .models import (
+    COMPLETED,
+    AnimeEntry,
+    MangaEntry,
+    Schedule,
+    UserInfo,
+    apply_list_status,
+    apply_manga_list_status,
+    apply_schedules,
+    season_of,
+    wants_anilist,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 # Fields that only make sense when an anime is marked as completed.
 _COMPLETION_FIELDS = frozenset({"status", "finish_date", "is_rewatching", "num_times_rewatched"})
+_MANGA_COMPLETION_FIELDS = frozenset({"status", "finish_date", "is_rereading", "num_times_reread"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +71,18 @@ class MyAnimeListData:
     entries: dict[int, AnimeEntry]
     updated_at: datetime
     new_episodes: tuple[NewEpisode, ...] = ()
+    manga: dict[int, MangaEntry] | None = None
+    season: SeasonAnime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SeasonAnime:
+    """The most popular anime of a season, as MyAnimeList lists them."""
+
+    year: int
+    season: str
+    entries: tuple[AnimeEntry, ...]
+    fetched_at: datetime
 
 
 type MyAnimeListConfigEntry = ConfigEntry[MyAnimeListCoordinator]
@@ -85,6 +118,17 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         self._anilist_failing = False
         self._last_aired: dict[int, int] = {}
         self._unsub_tick: CALLBACK_TYPE | None = None
+        self._failing: set[str] = set()
+
+    @property
+    def manga_enabled(self) -> bool:
+        """Whether the manga list is fetched."""
+        return bool(self.config_entry.options.get(CONF_MANGA, True))
+
+    @property
+    def season_enabled(self) -> bool:
+        """Whether the anime of this season are fetched."""
+        return bool(self.config_entry.options.get(CONF_SEASON, True))
 
     @property
     def prefer_english(self) -> bool:
@@ -104,6 +148,8 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         now = dt_util.utcnow()
+        manga = await self._async_fetch_manga() if self.manga_enabled else None
+        season = await self._async_fetch_season(now) if self.season_enabled else None
         await self._async_refresh_schedules(entries, now)
         apply_schedules(entries, self._schedules, now)
         new_episodes = self._detect_new_episodes(entries)
@@ -113,7 +159,50 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             entries={entry.id: entry for entry in entries},
             updated_at=now,
             new_episodes=new_episodes,
+            manga=manga,
+            season=season,
         )
+
+    def _report(self, part: str, err: Exception | None) -> None:
+        """Log once when fetching a part starts failing, and once when it works again."""
+        if err is not None and part not in self._failing:
+            _LOGGER.warning("Could not fetch the %s from MyAnimeList; showing what was known: %s", part, err)
+            self._failing.add(part)
+        elif err is None and part in self._failing:
+            _LOGGER.info("Fetching the %s from MyAnimeList works again", part)
+            self._failing.discard(part)
+
+    async def _async_fetch_manga(self) -> dict[int, MangaEntry] | None:
+        """The manga list; when it cannot be fetched, the last known one (the anime list still updates)."""
+        try:
+            manga = await self.client.async_get_manga_list()
+        except MyAnimeListAuthError as err:
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="auth_failed") from err
+        except MyAnimeListError as err:
+            self._report("manga list", err)
+            return self.data.manga if self.data is not None else None
+        self._report("manga list", None)
+        return {entry.id: entry for entry in manga}
+
+    async def _async_fetch_season(self, now: datetime) -> SeasonAnime | None:
+        """The anime of this season, fetched again twice a day and when a new season starts."""
+        year, season = season_of(dt_util.as_local(now).date())
+        known = self.data.season if self.data is not None else None
+        if (
+            known is not None
+            and (known.year, known.season) == (year, season)
+            and now - known.fetched_at < SEASON_REFRESH
+        ):
+            return known
+        try:
+            entries = await self.client.async_get_season(year, season)
+        except MyAnimeListAuthError as err:
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="auth_failed") from err
+        except MyAnimeListError as err:
+            self._report("anime of this season", err)
+            return known
+        self._report("anime of this season", None)
+        return SeasonAnime(year, season, tuple(entries), now)
 
     async def _async_refresh_schedules(self, entries: list[AnimeEntry], now: datetime) -> None:
         """Fetch AniList schedules when they are old or an anime has been added."""
@@ -246,15 +335,59 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         apply_list_status(entry, result)
         return entry
 
-    def _service_error(self, err: MyAnimeListError, anime_id: int) -> HomeAssistantError:
+    async def async_get_manga(self, manga_id: int) -> MangaEntry:
+        """A manga from the list, or else fetched from MyAnimeList."""
+        if self.data is not None and self.data.manga and (entry := self.data.manga.get(manga_id)) is not None:
+            return entry
+        try:
+            return await self.client.async_get_manga(manga_id)
+        except MyAnimeListError as err:
+            raise self._service_error(err, manga_id, "manga_not_found") from err
+
+    async def async_update_manga_list_status(
+        self, manga_id: int, fields: dict[str, Any], *, allow_fallback: bool = False
+    ) -> MangaEntry:
+        """Send a manga list-status change to MyAnimeList and show the result right away."""
+        try:
+            try:
+                result = await self.client.async_update_manga_list_status(manga_id, fields)
+            except MyAnimeListRequestError as err:
+                if not (
+                    allow_fallback and err.status == HTTPStatus.BAD_REQUEST and fields.get("status") == COMPLETED
+                ):
+                    raise
+                _LOGGER.info(
+                    "MyAnimeList did not accept 'completed' for manga %s (%s); only the chapter count is saved",
+                    manga_id,
+                    err,
+                )
+                fallback = {key: value for key, value in fields.items() if key not in _MANGA_COMPLETION_FIELDS}
+                result = await self.client.async_update_manga_list_status(manga_id, fallback)
+        except MyAnimeListError as err:
+            raise self._service_error(err, manga_id, "manga_not_found") from err
+
+        manga = self.data.manga if self.data is not None else None
+        if manga is not None and (entry := manga.get(manga_id)) is not None:
+            apply_manga_list_status(entry, result)
+            self.async_set_updated_data(replace(self.data, new_episodes=()))
+            return entry
+        entry = await self.async_get_manga(manga_id)
+        apply_manga_list_status(entry, result)
+        if self.data is not None and self.manga_enabled:
+            self.async_set_updated_data(replace(self.data, new_episodes=(), manga={**(manga or {}), manga_id: entry}))
+        return entry
+
+    def _service_error(
+        self, err: MyAnimeListError, item_id: int, not_found: str = "anime_not_found"
+    ) -> HomeAssistantError:
         if isinstance(err, MyAnimeListAuthError):
             self.config_entry.async_start_reauth(self.hass)
             return HomeAssistantError(translation_domain=DOMAIN, translation_key="auth_failed")
         if isinstance(err, MyAnimeListRequestError) and err.status == HTTPStatus.NOT_FOUND:
             return ServiceValidationError(
                 translation_domain=DOMAIN,
-                translation_key="anime_not_found",
-                translation_placeholders={"anime_id": str(anime_id)},
+                translation_key=not_found,
+                translation_placeholders={"id": str(item_id)},
             )
         return HomeAssistantError(
             translation_domain=DOMAIN,

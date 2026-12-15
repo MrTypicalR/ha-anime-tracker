@@ -15,17 +15,24 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import UPCOMING_LIMIT, UPCOMING_WINDOW
+from .const import DOMAIN, SEASON_LIMIT, UPCOMING_LIMIT, UPCOMING_WINDOW
 from .coordinator import MyAnimeListConfigEntry, MyAnimeListCoordinator
 from .entity import MyAnimeListEntity
 from .models import (
+    SEASON_URL,
     Airing,
     AnimeEntry,
+    MangaEntry,
     card_item,
+    manga_card_item,
+    manga_status_counts,
+    reading_sorted,
+    season_items,
     days_watched,
     episodes_watched,
     mean_score,
@@ -46,6 +53,7 @@ class MyAnimeListSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[MyAnimeListCoordinator], StateType | datetime]
     attrs_fn: Callable[[MyAnimeListCoordinator], dict[str, Any]] | None = None
+    feature: str | None = None  # "manga" or "season": only when that part is switched on
 
 
 def _entries(coordinator: MyAnimeListCoordinator) -> list[AnimeEntry]:
@@ -114,6 +122,52 @@ def _next_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
     return attrs
 
 
+def _manga(coordinator: MyAnimeListCoordinator) -> list[MangaEntry] | None:
+    manga = coordinator.data.manga
+    return None if manga is None else list(manga.values())
+
+
+def _manga_count(status: str) -> Callable[[MyAnimeListCoordinator], int | None]:
+    def value(coordinator: MyAnimeListCoordinator) -> int | None:
+        manga = _manga(coordinator)
+        return None if manga is None else manga_status_counts(manga)[status]
+
+    return value
+
+
+def _reading_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
+    manga = _manga(coordinator) or []
+    return {
+        "items": [manga_card_item(entry, coordinator.prefer_english) for entry in reading_sorted(manga)],
+        "config_entry_id": coordinator.config_entry.entry_id,
+    }
+
+
+def _season_value(coordinator: MyAnimeListCoordinator) -> str | None:
+    season = coordinator.data.season
+    return None if season is None else f"{season.season} {season.year}"
+
+
+def _season_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
+    season = coordinator.data.season
+    if season is None:
+        return {"items": []}
+    return {
+        "season": season.season,
+        "year": season.year,
+        "url": SEASON_URL.format(season.year, season.season),
+        "items": season_items(
+            season.entries,
+            coordinator.data.entries,
+            season.year,
+            season.season,
+            coordinator.prefer_english,
+            SEASON_LIMIT,
+        ),
+        "config_entry_id": coordinator.config_entry.entry_id,
+    }
+
+
 SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
     MyAnimeListSensorDescription(
         key="watching",
@@ -179,6 +233,31 @@ SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda coordinator: mean_score(coordinator.data.user, _entries(coordinator)),
     ),
+    MyAnimeListSensorDescription(
+        key="reading",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda coordinator: None if (manga := _manga(coordinator)) is None else len(reading_sorted(manga)),
+        attrs_fn=_reading_attrs,
+        feature="manga",
+    ),
+    MyAnimeListSensorDescription(
+        key="manga_completed",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_manga_count("completed"),
+        feature="manga",
+    ),
+    MyAnimeListSensorDescription(
+        key="plan_to_read",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_manga_count("plan_to_read"),
+        feature="manga",
+    ),
+    MyAnimeListSensorDescription(
+        key="season",
+        value_fn=_season_value,
+        attrs_fn=_season_attrs,
+        feature="season",
+    ),
 )
 
 
@@ -187,9 +266,19 @@ async def async_setup_entry(
     entry: MyAnimeListConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the sensors of a MyAnimeList account."""
+    """Add the sensors of a MyAnimeList account; those of a part that is switched off are removed."""
     coordinator = entry.runtime_data
-    async_add_entities(MyAnimeListSensor(coordinator, description) for description in SENSORS)
+    features = {"manga": coordinator.manga_enabled, "season": coordinator.season_enabled}
+    registry = er.async_get(hass)
+    wanted: list[MyAnimeListSensorDescription] = []
+    for description in SENSORS:
+        if description.feature is None or features[description.feature]:
+            wanted.append(description)
+            continue
+        unique_id = f"{coordinator.data.user.id}_{description.key}"
+        if entity_id := registry.async_get_entity_id("sensor", DOMAIN, unique_id):
+            registry.async_remove(entity_id)
+    async_add_entities(MyAnimeListSensor(coordinator, description) for description in wanted)
 
 
 class MyAnimeListSensor(MyAnimeListEntity, SensorEntity):
@@ -197,7 +286,9 @@ class MyAnimeListSensor(MyAnimeListEntity, SensorEntity):
 
     entity_description: MyAnimeListSensorDescription
     # The lists for the card change often and are large; keep them out of the database.
-    _unrecorded_attributes = frozenset({"items", "upcoming", "user", "profile_url", "config_entry_id", "url", "picture"})
+    _unrecorded_attributes = frozenset(
+        {"items", "upcoming", "user", "profile_url", "config_entry_id", "url", "picture", "season", "year"}
+    )
 
     def __init__(self, coordinator: MyAnimeListCoordinator, description: MyAnimeListSensorDescription) -> None:
         """Set up the sensor from its description."""

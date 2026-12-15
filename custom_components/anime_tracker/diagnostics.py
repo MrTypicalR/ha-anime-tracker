@@ -8,7 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .coordinator import MyAnimeListConfigEntry
-from .models import SOURCE_ANILIST, SOURCE_BROADCAST, status_counts
+from .models import SOURCE_ANILIST, SOURCE_BROADCAST, manga_status_counts, status_counts
 
 TO_REDACT = {"token", "access_token", "refresh_token", "auth_implementation"}
 
@@ -32,4 +32,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: MyAnime
             "no_schedule": sum(1 for item in watching if item.schedule_source is None),
             "with_streaming_links": sum(1 for item in watching if item.streaming),
         },
+        "manga_status_counts": manga_status_counts(data.manga.values()) if data.manga is not None else None,
+        "season": (
+            {"season": f"{data.season.season} {data.season.year}", "anime": len(data.season.entries)}
+            if data.season is not None
+            else None
+        ),
     }

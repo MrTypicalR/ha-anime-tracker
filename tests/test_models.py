@@ -365,5 +365,118 @@ class StatsTests(unittest.TestCase):
         self.assertFalse(upcoming["premiere"])
 
 
+def manga(**kwargs):
+    """A MangaEntry with id 1 and title Test unless given."""
+    values = {"id": 1, "title": "Test", "list_status": "reading"}
+    values.update(kwargs)
+    return m.MangaEntry(**values)
+
+
+class MangaTests(unittest.TestCase):
+    def test_parse(self):
+        raw = {
+            "node": {
+                "id": 2,
+                "title": "Berserk",
+                "main_picture": {"medium": "https://cdn.example/m.jpg"},
+                "alternative_titles": {"en": "Berserk EN"},
+                "media_type": "manga",
+                "status": "currently_publishing",
+                "num_chapters": 0,
+                "num_volumes": 0,
+            },
+            "list_status": {
+                "status": "reading",
+                "score": 9,
+                "num_chapters_read": 120,
+                "num_volumes_read": 10,
+                "is_rereading": False,
+                "updated_at": "2026-12-01T10:00:00+00:00",
+            },
+        }
+        item = m.parse_manga_item(raw)
+        self.assertEqual(item.id, 2)
+        self.assertEqual(item.chapters_read, 120)
+        self.assertEqual(item.volumes_read, 10)
+        self.assertEqual(item.url, "https://myanimelist.net/manga/2")
+        self.assertTrue(item.in_reading)
+        self.assertEqual(item.display_title(True), "Berserk EN")
+        self.assertIsNone(m.parse_manga_item({"node": {"id": "x"}}))
+        details = m.parse_manga_item({"node": {"id": 3, "title": "X"}})
+        self.assertFalse(details.on_list)
+        self.assertEqual(details.list_status, "plan_to_read")
+
+    def test_apply_list_status(self):
+        item = manga(chapters_read=3)
+        m.apply_manga_list_status(item, {"status": "completed", "num_chapters_read": 10, "num_volumes_read": 2, "score": 7})
+        self.assertEqual((item.list_status, item.chapters_read, item.volumes_read, item.score), ("completed", 10, 2, 7))
+
+    def test_first_chapter_starts_reading(self):
+        update = m.chapter_update(manga(list_status="plan_to_read"), 1, TODAY)
+        self.assertEqual(update, {"num_chapters_read": 1, "status": "reading", "start_date": TODAY})
+
+    def test_middle_chapter(self):
+        self.assertEqual(m.chapter_update(manga(chapters_read=4, num_chapters=10), 1, TODAY), {"num_chapters_read": 5})
+
+    def test_last_chapter_completes_with_volumes(self):
+        item = manga(chapters_read=9, num_chapters=10, num_volumes=2, volumes_read=1, start_date="2026-01-01")
+        update = m.chapter_update(item, 1, TODAY)
+        self.assertEqual(
+            update, {"num_chapters_read": 10, "num_volumes_read": 2, "status": "completed", "finish_date": TODAY}
+        )
+
+    def test_reread_completes(self):
+        item = manga(list_status="completed", is_rereading=True, times_reread=1, chapters_read=9, num_chapters=10,
+                     start_date="2026-01-01", finish_date="2026-02-01")
+        update = m.chapter_update(item, 1, TODAY)
+        self.assertEqual(
+            update, {"num_chapters_read": 10, "is_rereading": False, "num_times_reread": 2, "status": "completed"}
+        )
+
+    def test_unknown_total_and_take_back(self):
+        self.assertEqual(m.chapter_update(manga(chapters_read=300), 2, TODAY), {"num_chapters_read": 302})
+        item = manga(list_status="completed", chapters_read=10, num_chapters=10, start_date="2026-01-01")
+        self.assertEqual(m.chapter_update(item, -1, TODAY), {"num_chapters_read": 9, "status": "reading"})
+        self.assertEqual(m.chapter_update(manga(chapters_read=0), -1, TODAY), {"num_chapters_read": 0})
+
+    def test_counts_and_sorting(self):
+        old = manga(id=1, title="Old", updated_at=NOW - timedelta(days=3))
+        new = manga(id=2, title="New", updated_at=NOW)
+        reread = manga(id=3, list_status="completed", is_rereading=True)
+        plan = manga(id=4, list_status="plan_to_read")
+        self.assertEqual([e.id for e in m.reading_sorted([old, new, reread, plan])], [2, 1, 3])
+        counts = m.manga_status_counts([old, new, reread, plan])
+        self.assertEqual((counts["reading"], counts["completed"], counts["plan_to_read"], counts["total"]), (3, 1, 1, 4))
+        card = m.manga_card_item(manga(num_chapters=0, chapters_read=5), False)
+        self.assertIsNone(card["total_chapters"])
+        self.assertEqual(card["chapters"], 5)
+
+
+class SeasonTests(unittest.TestCase):
+    def test_season_of(self):
+        from datetime import date
+
+        self.assertEqual(m.season_of(date(2027, 1, 5)), (2027, "winter"))
+        self.assertEqual(m.season_of(date(2026, 12, 15)), (2026, "fall"))
+        self.assertEqual(m.season_of(date(2026, 4, 1)), (2026, "spring"))
+        self.assertEqual(m.season_of(date(2026, 9, 30)), (2026, "summer"))
+
+    def test_items(self):
+        season = [
+            entry(id=1, title="Hit", season="winter 2027", media_type="tv", mean=8.5),
+            entry(id=2, title="Sequel from fall", season="fall 2026", media_type="tv"),
+            entry(id=3, title="Music", season="winter 2027", media_type="music"),
+            entry(id=4, title="Second", season="winter 2027", media_type="ona"),
+            entry(id=5, title="Mine", season="winter 2027", media_type="tv"),
+        ]
+        mine = {5: entry(id=5, list_status="plan_to_watch")}
+        items = m.season_items(season, mine, 2027, "winter", False, limit=1)
+        self.assertEqual([item["id"] for item in items], [1, 5])
+        self.assertEqual(items[1]["status"], "plan_to_watch")
+        self.assertIsNone(items[0]["status"])
+        self.assertEqual(items[0]["mean"], 8.5)
+        self.assertEqual(len(m.season_items(season, {}, 2027, "winter", False, limit=10)), 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

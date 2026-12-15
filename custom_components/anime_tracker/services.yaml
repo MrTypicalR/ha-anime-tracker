@@ -59,3 +59,71 @@ set_list_status:
     is_rewatching:
       selector:
         boolean:
+
+add_chapter:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    manga_id:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+    count:
+      default: 1
+      selector:
+        number:
+          min: -500
+          max: 500
+          mode: box
+
+set_manga_list_status:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    manga_id:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+    status:
+      selector:
+        select:
+          translation_key: manga_list_status
+          options:
+            - reading
+            - completed
+            - on_hold
+            - dropped
+            - plan_to_read
+    chapters:
+      selector:
+        number:
+          min: 0
+          max: 100000
+          mode: box
+    volumes:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          mode: box
+    score:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    is_rereading:
+      selector:
+        boolean:

@@ -39,12 +39,22 @@
         "data": {
           "scan_interval": "Bijwerken elke",
           "english_titles": "Engelse titels",
-          "use_anilist": "Uitzendtijden van AniList"
+          "use_anilist": "Uitzendtijden van AniList",
+          "manga": "Mangalijst",
+          "season": "Anime van dit seizoen",
+          "notify_new_episode": "Melding bij een nieuwe aflevering",
+          "notify_devices": "Telefoons",
+          "notify_open_path": "Pagina om te openen"
         },
         "data_description": {
           "scan_interval": "Hoe vaak je lijst bij MyAnimeList wordt opgehaald.",
           "english_titles": "Toon de Engelse titel als MyAnimeList die heeft, in plaats van de hoofdtitel.",
-          "use_anilist": "AniList weet de precieze tijd en het nummer van komende afleveringen, en waar ze te zien zijn. Alleen de MyAnimeList-nummers van anime die je kijkt of wilt zien worden verstuurd, zonder je gebruikersnaam. Staat dit uit, dan wordt het wekelijkse uitzendmoment van MyAnimeList gebruikt."
+          "use_anilist": "AniList weet de precieze tijd en het nummer van komende afleveringen, en waar ze te zien zijn. Alleen de MyAnimeList-nummers van anime die je kijkt of wilt zien worden verstuurd, zonder je gebruikersnaam. Staat dit uit, dan wordt het wekelijkse uitzendmoment van MyAnimeList gebruikt.",
+          "manga": "Laat zien wat je leest, met +1-knoppen voor hoofdstukken.",
+          "season": "Laat de populairste anime zien die dit seizoen beginnen, en of ze op je lijst staan.",
+          "notify_new_episode": "Stuur een pushmelding als er een nieuwe aflevering uit is van een anime die je kijkt en nog niet gezien hebt.",
+          "notify_devices": "De telefoons met de Home Assistant-app die de melding krijgen.",
+          "notify_open_path": "Optioneel: de dashboardpagina die opent als je op de melding tikt, zoals /lovelace/anime."
         }
       }
     }
@@ -100,6 +110,18 @@
       },
       "mean_score": {
         "name": "Gemiddelde score"
+      },
+      "reading": {
+        "name": "Aan het lezen"
+      },
+      "manga_completed": {
+        "name": "Manga uitgelezen"
+      },
+      "plan_to_read": {
+        "name": "Wil ik lezen"
+      },
+      "season": {
+        "name": "Dit seizoen"
       }
     }
   },
@@ -111,6 +133,15 @@
         "on_hold": "Gepauzeerd",
         "dropped": "Gestopt",
         "plan_to_watch": "Wil ik zien"
+      }
+    },
+    "manga_list_status": {
+      "options": {
+        "reading": "Aan het lezen",
+        "completed": "Uitgelezen",
+        "on_hold": "Gepauzeerd",
+        "dropped": "Gestopt",
+        "plan_to_read": "Wil ik lezen"
       }
     }
   },
@@ -162,6 +193,58 @@
           "description": "Of je hem opnieuw kijkt."
         }
       }
+    },
+    "add_chapter": {
+      "name": "Hoofdstuk gelezen",
+      "description": "Telt gelezen hoofdstukken op bij een manga op MyAnimeList. Een geplande, gepauzeerde of gestopte manga gaat naar Aan het lezen; na het laatste hoofdstuk wordt hij uitgelezen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "manga_id": {
+          "name": "Manga-ID",
+          "description": "Het nummer in het adres van de manga op MyAnimeList, zoals in myanimelist.net/manga/2."
+        },
+        "count": {
+          "name": "Aantal",
+          "description": "Aantal hoofdstukken om op te tellen. Een negatief getal haalt hoofdstukken terug."
+        }
+      }
+    },
+    "set_manga_list_status": {
+      "name": "Mangastatus instellen",
+      "description": "Wijzigt de status, de gelezen hoofdstukken en delen, de score of het opnieuw lezen van een manga op MyAnimeList.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "manga_id": {
+          "name": "Manga-ID",
+          "description": "Het nummer in het adres van de manga op MyAnimeList, zoals in myanimelist.net/manga/2."
+        },
+        "status": {
+          "name": "Status",
+          "description": "De nieuwe status op je lijst."
+        },
+        "chapters": {
+          "name": "Gelezen hoofdstukken",
+          "description": "Het aantal gelezen hoofdstukken."
+        },
+        "volumes": {
+          "name": "Gelezen delen",
+          "description": "Het aantal gelezen delen."
+        },
+        "score": {
+          "name": "Score",
+          "description": "Je score van 1 tot 10; 0 haalt de score weg."
+        },
+        "is_rereading": {
+          "name": "Opnieuw lezen",
+          "description": "Of je hem opnieuw leest."
+        }
+      }
     }
   },
   "exceptions": {
@@ -175,7 +258,7 @@
       "message": "MyAnimeList accepteerde de wijziging niet: {error}"
     },
     "anime_not_found": {
-      "message": "MyAnimeList heeft geen anime met nummer {anime_id}."
+      "message": "MyAnimeList heeft geen anime met nummer {id}."
     },
     "entry_not_found": {
       "message": "Er is geen MyAnimeList-account met dat nummer."
@@ -191,6 +274,12 @@
     },
     "nothing_to_change": {
       "message": "Geef minstens een status, een aantal gekeken afleveringen, een score of 'opnieuw kijken' op."
+    },
+    "manga_not_found": {
+      "message": "MyAnimeList heeft geen manga met nummer {id}."
+    },
+    "nothing_to_change_manga": {
+      "message": "Geef minstens één van status, hoofdstukken, delen, score of opnieuw lezen."
     }
   }
 }

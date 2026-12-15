@@ -39,12 +39,22 @@
         "data": {
           "scan_interval": "Update interval",
           "english_titles": "English titles",
-          "use_anilist": "Broadcast times from AniList"
+          "use_anilist": "Broadcast times from AniList",
+          "manga": "Manga list",
+          "season": "Anime of this season",
+          "notify_new_episode": "Message for a new episode",
+          "notify_devices": "Phones",
+          "notify_open_path": "Page to open"
         },
         "data_description": {
           "scan_interval": "How often your list is fetched from MyAnimeList.",
           "english_titles": "Show the English title where MyAnimeList has one, instead of the main title.",
-          "use_anilist": "AniList knows the exact time and number of upcoming episodes, and where they stream. Only the MyAnimeList IDs of anime you watch or plan to watch are sent, without your user name. When off, the weekly broadcast slot from MyAnimeList is used."
+          "use_anilist": "AniList knows the exact time and number of upcoming episodes, and where they stream. Only the MyAnimeList IDs of anime you watch or plan to watch are sent, without your user name. When off, the weekly broadcast slot from MyAnimeList is used.",
+          "manga": "Show what you are reading, with +1 buttons for chapters.",
+          "season": "Show the most popular anime that start this season, and whether they are on your list.",
+          "notify_new_episode": "Send a push message when a new episode is out of an anime you are watching and have not seen yet.",
+          "notify_devices": "The phones with the Home Assistant app that get the message.",
+          "notify_open_path": "Optional: the dashboard page that opens when you tap the message, such as /lovelace/anime."
         }
       }
     }
@@ -100,6 +110,18 @@
       },
       "mean_score": {
         "name": "Mean score"
+      },
+      "reading": {
+        "name": "Reading"
+      },
+      "manga_completed": {
+        "name": "Manga completed"
+      },
+      "plan_to_read": {
+        "name": "Plan to read"
+      },
+      "season": {
+        "name": "This season"
       }
     }
   },
@@ -111,6 +133,15 @@
         "on_hold": "On hold",
         "dropped": "Dropped",
         "plan_to_watch": "Plan to watch"
+      }
+    },
+    "manga_list_status": {
+      "options": {
+        "reading": "Reading",
+        "completed": "Completed",
+        "on_hold": "On hold",
+        "dropped": "Dropped",
+        "plan_to_read": "Plan to read"
       }
     }
   },
@@ -162,6 +193,58 @@
           "description": "Whether you are watching it again."
         }
       }
+    },
+    "add_chapter": {
+      "name": "Mark chapter as read",
+      "description": "Adds read chapters to a manga on MyAnimeList. A planned, paused or dropped manga moves to Reading; after the last chapter it is marked as completed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "manga_id": {
+          "name": "Manga ID",
+          "description": "The number in the manga's address on MyAnimeList, as in myanimelist.net/manga/2."
+        },
+        "count": {
+          "name": "Count",
+          "description": "Number of chapters to add. A negative number takes chapters back."
+        }
+      }
+    },
+    "set_manga_list_status": {
+      "name": "Set manga list status",
+      "description": "Changes the status, the chapters and volumes read, the score or the rereading flag of a manga on MyAnimeList.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "manga_id": {
+          "name": "Manga ID",
+          "description": "The number in the manga's address on MyAnimeList, as in myanimelist.net/manga/2."
+        },
+        "status": {
+          "name": "Status",
+          "description": "The new status on your list."
+        },
+        "chapters": {
+          "name": "Chapters read",
+          "description": "The number of chapters read."
+        },
+        "volumes": {
+          "name": "Volumes read",
+          "description": "The number of volumes read."
+        },
+        "score": {
+          "name": "Score",
+          "description": "Your score from 1 to 10; 0 removes the score."
+        },
+        "is_rereading": {
+          "name": "Rereading",
+          "description": "Whether you are reading it again."
+        }
+      }
     }
   },
   "exceptions": {
@@ -175,7 +258,7 @@
       "message": "MyAnimeList did not accept the change: {error}"
     },
     "anime_not_found": {
-      "message": "MyAnimeList has no anime with ID {anime_id}."
+      "message": "MyAnimeList has no anime with ID {id}."
     },
     "entry_not_found": {
       "message": "There is no MyAnimeList account with that ID."
@@ -191,6 +274,12 @@
     },
     "nothing_to_change": {
       "message": "Give at least one of status, episodes watched, score or rewatching."
+    },
+    "manga_not_found": {
+      "message": "MyAnimeList has no manga with ID {id}."
+    },
+    "nothing_to_change_manga": {
+      "message": "Give at least one of status, chapters, volumes, score or rereading."
     }
   }
 }

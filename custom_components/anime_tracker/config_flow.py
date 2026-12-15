@@ -14,15 +14,23 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    DeviceSelector,
+    DeviceSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    TextSelector,
 )
 
 from .api import MyAnimeListAuthError, MyAnimeListClient, MyAnimeListError
 from .const import (
     CONF_ENGLISH_TITLES,
+    CONF_MANGA,
+    CONF_NOTIFY,
+    CONF_NOTIFY_DEVICES,
+    CONF_NOTIFY_PATH,
     CONF_SCAN_INTERVAL,
+    CONF_SEASON,
     CONF_USE_ANILIST,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -85,12 +93,14 @@ class MyAnimeListFlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler,
 
 
 class MyAnimeListOptionsFlow(OptionsFlow):
-    """Update interval, title language and AniList schedules."""
+    """Update interval, title language, AniList schedules, manga, this season and new-episode messages."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and save the options."""
         if user_input is not None:
             user_input[CONF_SCAN_INTERVAL] = int(user_input[CONF_SCAN_INTERVAL])
+            user_input[CONF_NOTIFY_DEVICES] = list(user_input.get(CONF_NOTIFY_DEVICES) or [])
+            user_input[CONF_NOTIFY_PATH] = str(user_input.get(CONF_NOTIFY_PATH) or "").strip()
             return self.async_create_entry(data=user_input)
         schema = vol.Schema(
             {
@@ -105,6 +115,13 @@ class MyAnimeListOptionsFlow(OptionsFlow):
                 ),
                 vol.Required(CONF_ENGLISH_TITLES, default=False): BooleanSelector(),
                 vol.Required(CONF_USE_ANILIST, default=True): BooleanSelector(),
+                vol.Required(CONF_MANGA, default=True): BooleanSelector(),
+                vol.Required(CONF_SEASON, default=True): BooleanSelector(),
+                vol.Required(CONF_NOTIFY, default=False): BooleanSelector(),
+                vol.Optional(CONF_NOTIFY_DEVICES): DeviceSelector(
+                    DeviceSelectorConfig(integration="mobile_app", multiple=True)
+                ),
+                vol.Optional(CONF_NOTIFY_PATH): TextSelector(),
             }
         )
         return self.async_show_form(

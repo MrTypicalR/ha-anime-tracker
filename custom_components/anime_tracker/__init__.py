@@ -16,6 +16,7 @@ from homeassistant.loader import async_get_integration
 from .api import AniListClient, MyAnimeListClient
 from .const import CARD_FILENAME, CONF_USE_ANILIST, DOMAIN, FRONTEND_URL_BASE
 from .coordinator import MyAnimeListConfigEntry, MyAnimeListCoordinator
+from .notifier import EpisodeNotifier
 from .services import async_setup_services
 
 PLATFORMS: list[Platform] = [Platform.CALENDAR, Platform.EVENT, Platform.SENSOR]
@@ -25,10 +26,12 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Serve the dashboard card and register the actions."""
     integration = await async_get_integration(hass, DOMAIN)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(FRONTEND_URL_BASE, str(Path(__file__).parent / "frontend"), cache_headers=False)]
-    )
-    add_extra_js_url(hass, f"{FRONTEND_URL_BASE}/{CARD_FILENAME}?v={integration.version}")
+    if hass.http is not None:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(FRONTEND_URL_BASE, str(Path(__file__).parent / "frontend"), cache_headers=False)]
+        )
+    if "frontend" in hass.config.components:
+        add_extra_js_url(hass, f"{FRONTEND_URL_BASE}/{CARD_FILENAME}?v={integration.version}")
     async_setup_services(hass)
     return True
 
@@ -50,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) 
     entry.async_on_unload(coordinator.cancel_tick)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if (stop_notifier := EpisodeNotifier(hass, coordinator).async_start()) is not None:
+        entry.async_on_unload(stop_notifier)
 
     # Token refreshes update the entry too; reload only when the options change.
     options = dict(entry.options)

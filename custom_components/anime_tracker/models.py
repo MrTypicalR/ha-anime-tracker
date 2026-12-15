@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 # MyAnimeList gives broadcast slots in Japanese time. Japan has no daylight saving time.
@@ -26,6 +26,8 @@ DEFAULT_EPISODE_MINUTES = 24
 # How far ahead a weekly MyAnimeList broadcast slot is repeated when AniList has no schedule.
 BROADCAST_HORIZON = timedelta(weeks=6)
 ANIME_URL = "https://myanimelist.net/anime/{}"
+MANGA_URL = "https://myanimelist.net/manga/{}"
+SEASON_URL = "https://myanimelist.net/anime/season/{}/{}"
 
 WATCHING = "watching"
 COMPLETED = "completed"
@@ -33,6 +35,14 @@ ON_HOLD = "on_hold"
 DROPPED = "dropped"
 PLAN_TO_WATCH = "plan_to_watch"
 LIST_STATUSES = (WATCHING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_WATCH)
+
+READING = "reading"
+PLAN_TO_READ = "plan_to_read"
+MANGA_STATUSES = (READING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_READ)
+
+SEASONS = ("winter", "spring", "summer", "fall")
+# Seasonal anime of these kinds are shown; music videos, promos and ads are not.
+SEASON_MEDIA_TYPES = frozenset({"tv", "ona", "ova", "movie", "special", "tv_special"})
 
 CURRENTLY_AIRING = "currently_airing"
 NOT_YET_AIRED = "not_yet_aired"
@@ -556,3 +566,226 @@ def progress_update(entry: AnimeEntry, count: int, today: str) -> dict[str, Any]
     if update.get("status") in (WATCHING, COMPLETED) and not entry.start_date:
         update["start_date"] = today
     return update
+
+
+# ---- Manga ----
+
+
+@dataclass(slots=True)
+class MangaEntry:
+    """A manga (or light novel, manhwa, ...) on the user's list, or looked up by ID."""
+
+    id: int
+    title: str
+    title_en: str | None = None
+    picture: str | None = None
+    media_type: str | None = None
+    publishing_status: str | None = None
+    num_chapters: int = 0
+    num_volumes: int = 0
+    mean: float | None = None
+    on_list: bool = True
+    list_status: str = PLAN_TO_READ
+    score: int = 0
+    chapters_read: int = 0
+    volumes_read: int = 0
+    is_rereading: bool = False
+    times_reread: int = 0
+    updated_at: datetime | None = None
+    start_date: str | None = None
+    finish_date: str | None = None
+
+    @property
+    def url(self) -> str:
+        """Link to the manga on MyAnimeList."""
+        return MANGA_URL.format(self.id)
+
+    @property
+    def in_reading(self) -> bool:
+        """Whether MyAnimeList shows it under Reading (which includes rereads)."""
+        return self.list_status == READING or (self.list_status == COMPLETED and self.is_rereading)
+
+    def display_title(self, prefer_english: bool) -> str:
+        """The title to show: the English one when asked for and known."""
+        if prefer_english and self.title_en:
+            return self.title_en
+        return self.title
+
+
+def parse_manga_item(raw: Mapping[str, Any]) -> MangaEntry | None:
+    """Parse one item of a user's manga list, or a manga from GET /manga/{id} given as {"node": manga}."""
+    node = raw.get("node")
+    if not isinstance(node, Mapping):
+        return None
+    manga_id = node.get("id")
+    if not isinstance(manga_id, int) or isinstance(manga_id, bool) or manga_id <= 0:
+        return None
+    list_status = _mapping(raw.get("list_status") or node.get("my_list_status"))
+    picture = _mapping(node.get("main_picture"))
+    alternative = _mapping(node.get("alternative_titles"))
+    return MangaEntry(
+        id=manga_id,
+        title=str(node.get("title") or f"#{manga_id}"),
+        title_en=_text(alternative.get("en")),
+        picture=_text(picture.get("medium")) or _text(picture.get("large")),
+        media_type=_text(node.get("media_type")),
+        publishing_status=_text(node.get("status")),
+        num_chapters=_int(node.get("num_chapters")),
+        num_volumes=_int(node.get("num_volumes")),
+        mean=_float(node.get("mean")),
+        on_list=bool(list_status),
+        list_status=_text(list_status.get("status")) or PLAN_TO_READ,
+        score=_int(list_status.get("score")),
+        chapters_read=_int(list_status.get("num_chapters_read")),
+        volumes_read=_int(list_status.get("num_volumes_read")),
+        is_rereading=list_status.get("is_rereading") is True,
+        times_reread=_int(list_status.get("num_times_reread")),
+        updated_at=parse_datetime(list_status.get("updated_at")),
+        start_date=_text(list_status.get("start_date")),
+        finish_date=_text(list_status.get("finish_date")),
+    )
+
+
+def apply_manga_list_status(entry: MangaEntry, raw: Mapping[str, Any]) -> None:
+    """Update a manga in place with the list status MyAnimeList returned after a change."""
+    entry.on_list = True
+    if _text(raw.get("status")):
+        entry.list_status = raw["status"]
+    if "score" in raw:
+        entry.score = _int(raw.get("score"))
+    if "num_chapters_read" in raw:
+        entry.chapters_read = _int(raw.get("num_chapters_read"))
+    if "num_volumes_read" in raw:
+        entry.volumes_read = _int(raw.get("num_volumes_read"))
+    if "is_rereading" in raw:
+        entry.is_rereading = raw.get("is_rereading") is True
+    if "num_times_reread" in raw:
+        entry.times_reread = _int(raw.get("num_times_reread"))
+    updated = parse_datetime(raw.get("updated_at"))
+    if updated is not None:
+        entry.updated_at = updated
+    if _text(raw.get("start_date")):
+        entry.start_date = raw["start_date"]
+    if _text(raw.get("finish_date")):
+        entry.finish_date = raw["finish_date"]
+
+
+def reading_sorted(entries: Iterable[MangaEntry]) -> list[MangaEntry]:
+    """What you are reading, the most recently updated first."""
+    reading = [entry for entry in entries if entry.in_reading]
+    return sorted(
+        reading,
+        key=lambda entry: (-(entry.updated_at.timestamp() if entry.updated_at else 0.0), entry.title.lower()),
+    )
+
+
+def manga_status_counts(entries: Iterable[MangaEntry]) -> dict[str, int]:
+    """Number of manga per list status. Reading includes rereads, as on MyAnimeList."""
+    counts = dict.fromkeys(MANGA_STATUSES, 0)
+    total = 0
+    for entry in entries:
+        total += 1
+        if entry.list_status in counts:
+            counts[entry.list_status] += 1
+        if entry.list_status == COMPLETED and entry.is_rereading:
+            counts[READING] += 1
+    counts["total"] = total
+    return counts
+
+
+def manga_card_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
+    """Compact description of a manga for sensor attributes and the dashboard card."""
+    return {
+        "id": entry.id,
+        "title": entry.display_title(prefer_english),
+        "picture": entry.picture,
+        "url": entry.url,
+        "status": entry.list_status,
+        "rereading": entry.is_rereading,
+        "publishing": entry.publishing_status,
+        "media_type": entry.media_type,
+        "chapters": entry.chapters_read,
+        "total_chapters": entry.num_chapters or None,
+        "volumes": entry.volumes_read,
+        "total_volumes": entry.num_volumes or None,
+        "score": entry.score or None,
+        "updated_at": entry.updated_at.isoformat() if entry.updated_at else None,
+    }
+
+
+def chapter_update(entry: MangaEntry, count: int, today: str) -> dict[str, Any]:
+    """The list-status fields to send to MyAnimeList after reading count more chapters.
+
+    Works like progress_update for anime: planned, paused or dropped manga move to reading,
+    the last chapter marks it as completed (with all volumes read) or ends a reread, and a
+    negative count takes chapters back.
+    """
+    total = entry.num_chapters or None
+    read = max(0, entry.chapters_read + count)
+    if total:
+        read = min(read, total)
+    update: dict[str, Any] = {"num_chapters_read": read}
+    if total and read >= total and count > 0:
+        if entry.num_volumes and entry.volumes_read < entry.num_volumes:
+            update["num_volumes_read"] = entry.num_volumes
+        if entry.is_rereading:
+            update["is_rereading"] = False
+            update["num_times_reread"] = entry.times_reread + 1
+        if entry.list_status != COMPLETED or entry.is_rereading:
+            update["status"] = COMPLETED
+        if not entry.finish_date:
+            update["finish_date"] = today
+    elif entry.list_status != READING and not (entry.list_status == COMPLETED and entry.is_rereading):
+        if count > 0 or entry.list_status == COMPLETED:
+            update["status"] = READING
+    if update.get("status") in (READING, COMPLETED) and not entry.start_date:
+        update["start_date"] = today
+    return update
+
+
+# ---- This season ----
+
+
+def season_of(day: date) -> tuple[int, str]:
+    """The anime season a day falls in: winter is January to March, and so on."""
+    return day.year, SEASONS[(day.month - 1) // 3]
+
+
+def season_items(
+    season_entries: Iterable[AnimeEntry],
+    on_list: Mapping[int, AnimeEntry],
+    year: int,
+    season: str,
+    prefer_english: bool,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """The anime that start this season, most popular first (the order MyAnimeList gives).
+
+    Only new anime: series that continue from an earlier season are left out. Anime on your
+    list are always included, the others up to limit.
+    """
+    label = f"{season} {year}"
+    items: list[dict[str, Any]] = []
+    others = 0
+    for entry in season_entries:
+        if entry.season != label or (entry.media_type or "tv") not in SEASON_MEDIA_TYPES:
+            continue
+        mine = on_list.get(entry.id)
+        if mine is None:
+            if others >= limit:
+                continue
+            others += 1
+        items.append(
+            {
+                "id": entry.id,
+                "title": entry.display_title(prefer_english),
+                "picture": entry.picture,
+                "url": entry.url,
+                "media_type": entry.media_type,
+                "episodes": entry.num_episodes or None,
+                "mean": entry.mean,
+                "airing": entry.airing_status,
+                "status": mine.list_status if mine else None,
+            }
+        )
+    return items

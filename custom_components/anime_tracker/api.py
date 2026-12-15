@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from http import HTTPStatus
 import logging
 from typing import Any
@@ -13,7 +13,16 @@ from yarl import URL
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .const import ANILIST_URL, API_BASE
-from .models import AnimeEntry, Schedule, UserInfo, parse_anilist_media, parse_list_item, parse_user
+from .models import (
+    AnimeEntry,
+    MangaEntry,
+    Schedule,
+    UserInfo,
+    parse_anilist_media,
+    parse_list_item,
+    parse_manga_item,
+    parse_user,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +41,14 @@ LIST_FIELDS = (
 )
 SIMPLE_LIST_FIELDS = f"list_status,{ANIME_FIELDS}"
 USER_FIELDS = "anime_statistics,picture"
+MANGA_FIELDS = "num_chapters,num_volumes,status,media_type,main_picture,alternative_titles,mean"
+MANGA_LIST_FIELDS = (
+    "list_status{status,score,num_chapters_read,num_volumes_read,is_rereading,num_times_reread,"
+    f"updated_at,start_date,finish_date}},{MANGA_FIELDS}"
+)
+SIMPLE_MANGA_LIST_FIELDS = f"list_status,{MANGA_FIELDS}"
+SEASON_FIELDS = f"{ANIME_FIELDS},num_list_users"
+SEASON_LIMIT = 100
 
 ANILIST_QUERY = """
 query ($ids: [Int]) {
@@ -98,6 +115,7 @@ class MyAnimeListClient:
         self._session = session
         self._token = token
         self._list_fields = LIST_FIELDS
+        self._manga_list_fields = MANGA_LIST_FIELDS
 
     async def _access_token(self) -> str:
         try:
@@ -151,24 +169,37 @@ class MyAnimeListClient:
     async def async_get_list(self) -> list[AnimeEntry]:
         """The whole anime list of the logged-in user."""
         try:
-            return await self._async_get_list(self._list_fields)
+            return await self._async_get_list("animelist", self._list_fields, parse_list_item)
         except MyAnimeListRequestError as err:
             if err.status != HTTPStatus.BAD_REQUEST or self._list_fields == SIMPLE_LIST_FIELDS:
                 raise
             _LOGGER.debug("MyAnimeList refused the detailed list fields (%s); using the simple ones", err)
             self._list_fields = SIMPLE_LIST_FIELDS
-            return await self._async_get_list(self._list_fields)
+            return await self._async_get_list("animelist", self._list_fields, parse_list_item)
 
-    async def _async_get_list(self, fields: str) -> list[AnimeEntry]:
-        url: str | URL = f"{API_BASE}/users/@me/animelist"
+    async def async_get_manga_list(self) -> list[MangaEntry]:
+        """The whole manga list of the logged-in user."""
+        try:
+            return await self._async_get_list("mangalist", self._manga_list_fields, parse_manga_item)
+        except MyAnimeListRequestError as err:
+            if err.status != HTTPStatus.BAD_REQUEST or self._manga_list_fields == SIMPLE_MANGA_LIST_FIELDS:
+                raise
+            _LOGGER.debug("MyAnimeList refused the detailed manga list fields (%s); using the simple ones", err)
+            self._manga_list_fields = SIMPLE_MANGA_LIST_FIELDS
+            return await self._async_get_list("mangalist", self._manga_list_fields, parse_manga_item)
+
+    async def _async_get_list[T](
+        self, kind: str, fields: str, parse: Callable[[Mapping[str, Any]], T | None]
+    ) -> list[T]:
+        url: str | URL = f"{API_BASE}/users/@me/{kind}"
         params: dict[str, str] | None = {"fields": fields, "limit": str(PAGE_SIZE), "nsfw": "true"}
-        entries: list[AnimeEntry] = []
+        entries: list[T] = []
         for _ in range(MAX_PAGES):
             body = await self._request("GET", url, params=params)
             if not isinstance(body, dict):
                 raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
             for item in body.get("data") or []:
-                if isinstance(item, dict) and (entry := parse_list_item(item)) is not None:
+                if isinstance(item, dict) and (entry := parse(item)) is not None:
                     entries.append(entry)
             paging = body.get("paging")
             next_url = paging.get("next") if isinstance(paging, dict) else None
@@ -177,6 +208,22 @@ class MyAnimeListClient:
             if not next_url.startswith(f"{API_BASE}/"):
                 raise MyAnimeListConnectionError("MyAnimeList sent an unexpected paging link")
             url, params = URL(next_url, encoded=True), None
+        return entries
+
+    async def async_get_season(self, year: int, season: str) -> list[AnimeEntry]:
+        """The most popular anime of a season (one page), in the order MyAnimeList gives."""
+        body = await self._request(
+            "GET",
+            f"{API_BASE}/anime/season/{year}/{season}",
+            params={"fields": SEASON_FIELDS, "limit": str(SEASON_LIMIT), "sort": "anime_num_list_users"},
+        )
+        if not isinstance(body, dict):
+            raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
+        entries: list[AnimeEntry] = []
+        for item in body.get("data") or []:
+            if isinstance(item, dict) and (entry := parse_list_item({"node": item.get("node")})) is not None:
+                entry.on_list = False
+                entries.append(entry)
         return entries
 
     async def async_get_anime(self, anime_id: int) -> AnimeEntry:
@@ -193,6 +240,24 @@ class MyAnimeListClient:
         """Change the list status of an anime; returns the new list status."""
         form = {key: _form_value(value) for key, value in fields.items()}
         body = await self._request("PATCH", f"{API_BASE}/anime/{anime_id}/my_list_status", data=form)
+        if not isinstance(body, dict):
+            raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
+        return body
+
+    async def async_get_manga(self, manga_id: int) -> MangaEntry:
+        """One manga, with the user's list status if it is on the list."""
+        body = await self._request(
+            "GET", f"{API_BASE}/manga/{manga_id}", params={"fields": f"{MANGA_FIELDS},my_list_status"}
+        )
+        entry = parse_manga_item({"node": body}) if isinstance(body, dict) else None
+        if entry is None:
+            raise MyAnimeListRequestError(HTTPStatus.NOT_FOUND, "manga not found")
+        return entry
+
+    async def async_update_manga_list_status(self, manga_id: int, fields: dict[str, Any]) -> dict[str, Any]:
+        """Change the list status of a manga; returns the new list status."""
+        form = {key: _form_value(value) for key, value in fields.items()}
+        body = await self._request("PATCH", f"{API_BASE}/manga/{manga_id}/my_list_status", data=form)
         if not isinstance(body, dict):
             raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
         return body

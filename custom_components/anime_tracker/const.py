@@ -17,6 +17,11 @@ MY_REDIRECT_URL: Final = "https://my.home-assistant.io/redirect/oauth"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_ENGLISH_TITLES: Final = "english_titles"
 CONF_USE_ANILIST: Final = "use_anilist"
+CONF_MANGA: Final = "manga"
+CONF_SEASON: Final = "season"
+CONF_NOTIFY: Final = "notify_new_episode"
+CONF_NOTIFY_DEVICES: Final = "notify_devices"
+CONF_NOTIFY_PATH: Final = "notify_open_path"
 DEFAULT_SCAN_INTERVAL: Final = 15  # minutes
 MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 240
@@ -29,13 +34,22 @@ CARD_FILENAME: Final = "anime-tracker-card.js"
 SCHEDULE_REFRESH: Final = timedelta(hours=3)
 UPCOMING_WINDOW: Final = timedelta(days=14)
 UPCOMING_LIMIT: Final = 40
+# How often the anime of this season are fetched again, and how many that are not on your list are kept.
+SEASON_REFRESH: Final = timedelta(hours=12)
+SEASON_LIMIT: Final = 30
 
 EVENT_NEW_EPISODE: Final = "new_episode"
 
 SERVICE_ADD_EPISODE: Final = "add_episode"
 SERVICE_SET_LIST_STATUS: Final = "set_list_status"
+SERVICE_ADD_CHAPTER: Final = "add_chapter"
+SERVICE_SET_MANGA_LIST_STATUS: Final = "set_manga_list_status"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_ANIME_ID: Final = "anime_id"
+ATTR_MANGA_ID: Final = "manga_id"
+ATTR_CHAPTERS: Final = "chapters"
+ATTR_VOLUMES: Final = "volumes"
+ATTR_IS_REREADING: Final = "is_rereading"
 ATTR_COUNT: Final = "count"
 ATTR_STATUS: Final = "status"
 ATTR_EPISODES: Final = "episodes"

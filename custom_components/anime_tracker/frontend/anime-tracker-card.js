@@ -9,11 +9,12 @@
  *   title: Anime          (optional; empty hides it)
  *   max_items: 12         (optional) titles under Watching
  *   upcoming_days: 7      (optional) days under Coming up
- *   show_stats, show_watching, show_upcoming: true | false
+ *   season_items: 12      (optional) anime under This season
+ *   show_stats, show_watching, show_upcoming, show_reading, show_season: true | false
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -58,6 +59,28 @@ const STRINGS = {
     cfg_show_watching: 'Watching',
     cfg_show_upcoming: 'Coming up',
     cfg_entry_id: 'Account (only with several)',
+    cfg_season_items: 'Anime under This season',
+    cfg_show_reading: 'Reading',
+    cfg_show_season: 'This season',
+    reading: 'Reading',
+    ch: 'Ch. {n}',
+    ch_of: 'Ch. {n} of {t}',
+    vol: 'Vol. {n}',
+    vol_of: 'Vol. {n} of {t}',
+    reread: 'Reread',
+    chapter_toast: '{title}: chapter {n} read',
+    manga_completed_toast: '{title} completed',
+    chapter_label: 'Mark chapter {n} of {title} as read',
+    more_manga: 'All {n} on MyAnimeList',
+    season: 'This season',
+    seasons: { winter: 'Winter', spring: 'Spring', summer: 'Summer', fall: 'Fall' },
+    season_more: 'The whole season on MyAnimeList',
+    nothing_season: 'MyAnimeList has no anime for this season yet.',
+    eps: '{n} eps',
+    movie: 'Movie',
+    plan_label: 'Add {title} to Plan to watch',
+    planned_toast: '{title} is on Plan to watch',
+    on_list: { watching: 'Watching', completed: 'Completed', on_hold: 'On hold', dropped: 'Dropped', plan_to_watch: 'Plan to watch' },
   },
   nl: {
     title: 'Anime',
@@ -100,6 +123,28 @@ const STRINGS = {
     cfg_show_watching: 'Aan het kijken',
     cfg_show_upcoming: 'Binnenkort',
     cfg_entry_id: 'Account (alleen bij meerdere)',
+    cfg_season_items: 'Anime onder Dit seizoen',
+    cfg_show_reading: 'Aan het lezen',
+    cfg_show_season: 'Dit seizoen',
+    reading: 'Aan het lezen',
+    ch: 'Hfst. {n}',
+    ch_of: 'Hfst. {n} van {t}',
+    vol: 'Deel {n}',
+    vol_of: 'Deel {n} van {t}',
+    reread: 'Opnieuw',
+    chapter_toast: '{title}: hoofdstuk {n} gelezen',
+    manga_completed_toast: '{title} uitgelezen',
+    chapter_label: 'Hoofdstuk {n} van {title} gelezen',
+    more_manga: 'Alle {n} op MyAnimeList',
+    season: 'Dit seizoen',
+    seasons: { winter: 'Winter', spring: 'Lente', summer: 'Zomer', fall: 'Herfst' },
+    season_more: 'Het hele seizoen op MyAnimeList',
+    nothing_season: 'MyAnimeList heeft nog geen anime voor dit seizoen.',
+    eps: '{n} afl.',
+    movie: 'Film',
+    plan_label: 'Zet {title} op Wil ik zien',
+    planned_toast: '{title} staat op Wil ik zien',
+    on_list: { watching: 'Kijk je', completed: 'Gezien', on_hold: 'Gepauzeerd', dropped: 'Gestopt', plan_to_watch: 'Wil ik zien' },
   },
 };
 
@@ -240,7 +285,7 @@ const CSS = `
   .spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
     animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } .add { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } .add, .plan { transition: none; } }
   .more { font-size: 13px; color: var(--primary-color); text-decoration: none; align-self: flex-start; }
   .days { display: flex; flex-direction: column; gap: 12px; }
   .day-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--secondary-text-color);
@@ -253,6 +298,27 @@ const CSS = `
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ep { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   .empty { font-size: 14px; color: var(--secondary-text-color); }
+  .season { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px 10px; }
+  .tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .poster-wrap { position: relative; }
+  .poster { display: block; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: var(--divider-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .badge { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); border-radius: 999px; padding: 1px 7px;
+    font-size: 11px; font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+  .plan { position: absolute; right: 6px; bottom: 6px; width: 40px; height: 40px; border: none; border-radius: 50%; cursor: pointer;
+    display: grid; place-items: center; background: var(--card-background-color, #fff); color: var(--primary-color);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); transition: transform 0.1s ease; }
+  .plan ha-icon { --mdc-icon-size: 22px; }
+  .plan:active { transform: scale(0.94); }
+  .plan:disabled { opacity: 0.7; cursor: default; }
+  .plan:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .tile-title { font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--primary-text-color); text-decoration: none;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tile-title:hover { text-decoration: underline; }
+  .tile-meta { font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice { font-size: 14px; padding: 10px 12px; border-radius: 12px; color: var(--primary-text-color);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
 `;
@@ -264,6 +330,8 @@ class AnimeTrackerCard extends HTMLElement {
     this._pending = new Set();
     this._signature = '';
     this._items = [];
+    this._manga = [];
+    this._season = [];
     this.shadowRoot.addEventListener('click', (event) => this._onClick(event));
   }
 
@@ -283,6 +351,7 @@ class AnimeTrackerCard extends HTMLElement {
           schema: [
             { name: 'max_items', default: 12, selector: { number: { min: 1, max: 50, mode: 'box' } } },
             { name: 'upcoming_days', default: 7, selector: { number: { min: 1, max: 14, mode: 'box' } } },
+            { name: 'season_items', default: 12, selector: { number: { min: 1, max: 30, mode: 'box' } } },
           ],
         },
         {
@@ -292,6 +361,8 @@ class AnimeTrackerCard extends HTMLElement {
             { name: 'show_stats', default: true, selector: { boolean: {} } },
             { name: 'show_watching', default: true, selector: { boolean: {} } },
             { name: 'show_upcoming', default: true, selector: { boolean: {} } },
+            { name: 'show_reading', default: true, selector: { boolean: {} } },
+            { name: 'show_season', default: true, selector: { boolean: {} } },
           ],
         },
         { name: 'entry_id', selector: { config_entry: { integration: DOMAIN } } },
@@ -301,7 +372,17 @@ class AnimeTrackerCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = { max_items: 12, upcoming_days: 7, show_stats: true, show_watching: true, show_upcoming: true, ...(config || {}) };
+    this._config = {
+      max_items: 12,
+      upcoming_days: 7,
+      season_items: 12,
+      show_stats: true,
+      show_watching: true,
+      show_upcoming: true,
+      show_reading: true,
+      show_season: true,
+      ...(config || {}),
+    };
     this._signature = '';
     this._render();
   }
@@ -373,6 +454,8 @@ class AnimeTrackerCard extends HTMLElement {
 
     if (!keys) {
       this._items = [];
+      this._manga = [];
+      this._season = [];
       this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap"><div class="empty">${esc(t.not_found)}</div></div></ha-card>`;
       return;
     }
@@ -401,6 +484,8 @@ class AnimeTrackerCard extends HTMLElement {
       if (this._config.show_stats !== false) sections.push(this._stats(keys, fmt));
       if (this._config.show_watching !== false) sections.push(this._watching(items, attrs, fmt));
       if (this._config.show_upcoming !== false) sections.push(this._upcoming(keys, fmt));
+      if (this._config.show_reading !== false) sections.push(this._reading(keys, attrs, fmt));
+      if (this._config.show_season !== false) sections.push(this._seasonSection(keys, fmt));
     }
     this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">${header}${sections.join('')}</div></ha-card>`;
     this._hideBrokenImages();
@@ -475,7 +560,7 @@ class AnimeTrackerCard extends HTMLElement {
       ? `<a class="stream" href="${esc(httpsUrl(link.url))}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${esc(link.site)}</a>`
       : '';
     const label = fill(t.add_label, { n: watched + 1, title: item.title });
-    const pending = this._pending.has(id);
+    const pending = this._pending.has(`a${id}`);
     const button =
       total && watched >= total
         ? ''
@@ -492,6 +577,122 @@ class AnimeTrackerCard extends HTMLElement {
           <div class="foot">${next}${stream}</div>
         </div>
         ${button}
+      </div>`;
+  }
+
+  _reading(keys, attrs, fmt) {
+    const t = fmt.t;
+    const state = keys.reading && this._hass.states[keys.reading];
+    const items = Array.isArray(state?.attributes?.items) ? state.attributes.items : [];
+    this._manga = items;
+    if (!items.length) return '';
+    const max = Math.max(1, Number(this._config.max_items) || 12);
+    const rows = items.slice(0, max).map((item) => this._mangaItem(item, fmt)).join('');
+    const more =
+      items.length > max && attrs.user
+        ? `<a class="more" href="https://myanimelist.net/mangalist/${encodeURIComponent(attrs.user)}?status=1" target="_blank" rel="noreferrer">${esc(fill(t.more_manga, { n: items.length }))}</a>`
+        : '';
+    return `
+      <section>
+        <h2>${esc(t.reading)}<span class="count">${items.length}</span></h2>
+        <div class="list">${rows}</div>
+        ${more}
+      </section>`;
+  }
+
+  _mangaItem(item, fmt) {
+    const t = fmt.t;
+    const id = Number(item.id);
+    const read = Number(item.chapters) || 0;
+    const total = Number(item.total_chapters) || 0;
+    const volumes = Number(item.volumes) || 0;
+    const totalVolumes = Number(item.total_volumes) || 0;
+    const url = httpsUrl(item.url);
+    const picture = httpsUrl(item.picture);
+    const progress = total ? fill(t.ch_of, { n: read, t: total }) : fill(t.ch, { n: read });
+    const volumeText = totalVolumes ? fill(t.vol_of, { n: volumes, t: totalVolumes }) : volumes ? fill(t.vol, { n: volumes }) : '';
+    const score = Number(item.score) > 0 ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    const pills = item.rereading ? `<span class="pill">${esc(t.reread)}</span>` : '';
+    const bar = total
+      ? `<div class="bar"><span class="seen" style="width:${Math.min(100, Math.max(0, (read / total) * 100))}%"></span></div>`
+      : '';
+    const label = fill(t.chapter_label, { n: read + 1, title: item.title });
+    const pending = this._pending.has(`m${id}`);
+    const button =
+      total && read >= total
+        ? ''
+        : `<button class="add" data-action="chapter" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>`;
+    return `
+      <div class="item">
+        <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
+          picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
+        }</a>
+        <div class="body">
+          <a class="name" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+          <div class="meta"><span>${esc(progress)}</span>${score}${pills}</div>
+          ${bar}
+          ${volumeText ? `<div class="foot"><span>${esc(volumeText)}</span></div>` : ''}
+        </div>
+        ${button}
+      </div>`;
+  }
+
+  _seasonSection(keys, fmt) {
+    const t = fmt.t;
+    const state = keys.season && this._hass.states[keys.season];
+    if (!state || state.state === 'unavailable') {
+      this._season = [];
+      return '';
+    }
+    const attrs = state.attributes || {};
+    const items = Array.isArray(attrs.items) ? attrs.items : [];
+    this._season = items;
+    const max = Math.max(1, Number(this._config.season_items) || 12);
+    // Anime on your list first, then the most popular others, in the order MyAnimeList gives.
+    const shown = [...items.filter((item) => item.status), ...items.filter((item) => !item.status)].slice(0, Math.max(max, items.filter((item) => item.status).length));
+    const name = t.seasons[attrs.season] ? `${t.seasons[attrs.season]} ${attrs.year}` : '';
+    const link = httpsUrl(attrs.url);
+    const body = shown.length
+      ? `<div class="season">${shown.map((item) => this._tile(item, fmt)).join('')}</div>`
+      : `<div class="empty">${esc(t.nothing_season)}</div>`;
+    return `
+      <section>
+        <h2>${esc(t.season)}${name ? `<span class="count">${esc(name)}</span>` : ''}</h2>
+        ${body}
+        ${link ? `<a class="more" href="${esc(link)}" target="_blank" rel="noreferrer">${esc(t.season_more)}</a>` : ''}
+      </section>`;
+  }
+
+  _tile(item, fmt) {
+    const t = fmt.t;
+    const id = Number(item.id);
+    const url = httpsUrl(item.url);
+    const picture = httpsUrl(item.picture);
+    const type = item.media_type === 'movie' ? t.movie : String(item.media_type || '').replace('_', ' ').toUpperCase();
+    const meta = [
+      Number(item.mean) > 0 ? `★ ${fmt.number(Number(item.mean), 2)}` : '',
+      type,
+      Number(item.episodes) > 0 && item.media_type !== 'movie' ? fill(t.eps, { n: Number(item.episodes) }) : '',
+    ].filter(Boolean);
+    const status = item.status && t.on_list[item.status];
+    const pending = this._pending.has(`p${id}`);
+    const label = fill(t.plan_label, { title: item.title });
+    const action = item.status
+      ? ''
+      : `<button class="plan" data-action="plan" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${
+          pending ? '<span class="spin"></span>' : '<ha-icon icon="mdi:bookmark-plus-outline"></ha-icon>'
+        }</button>`;
+    return `
+      <div class="tile">
+        <div class="poster-wrap">
+          <a class="poster" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
+            picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
+          }</a>
+          ${status ? `<span class="badge">${esc(status)}</span>` : ''}
+          ${action}
+        </div>
+        <a class="tile-title" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+        ${meta.length ? `<div class="tile-meta">${esc(meta.join(' · '))}</div>` : ''}
       </div>`;
   }
 
@@ -572,11 +773,14 @@ class AnimeTrackerCard extends HTMLElement {
   }
 
   _onClick(event) {
-    const button = event.composedPath().find((el) => el instanceof HTMLElement && el.dataset?.action === 'add');
-    if (!button) return;
+    const button = event.composedPath().find((el) => el instanceof HTMLElement && el.dataset?.action);
+    if (!button || button.disabled) return;
     event.preventDefault();
     event.stopPropagation();
-    this._add(Number(button.dataset.id));
+    const id = Number(button.dataset.id);
+    if (button.dataset.action === 'add') this._add(id);
+    else if (button.dataset.action === 'chapter') this._addChapter(id);
+    else if (button.dataset.action === 'plan') this._plan(id);
   }
 
   _serviceData(data) {
@@ -585,10 +789,10 @@ class AnimeTrackerCard extends HTMLElement {
 
   async _add(id) {
     const item = this._items.find((entry) => Number(entry.id) === id);
-    if (!item || !this._hass || this._pending.has(id)) return;
+    if (!item || !this._hass || this._pending.has(`a${id}`)) return;
     const t = strings(this._hass.locale?.language);
     const before = { status: item.status, episodes: Number(item.watched) || 0, is_rewatching: Boolean(item.rewatching) };
-    this._pending.add(id);
+    this._pending.add(`a${id}`);
     this._render(true);
     try {
       const result = await this._hass.callService(DOMAIN, 'add_episode', this._serviceData({ anime_id: id, count: 1 }), undefined, true, true);
@@ -601,7 +805,70 @@ class AnimeTrackerCard extends HTMLElement {
     } catch (err) {
       // Home Assistant shows the error itself.
     } finally {
-      this._pending.delete(id);
+      this._pending.delete(`a${id}`);
+      this._render(true);
+    }
+  }
+
+  async _addChapter(id) {
+    const item = this._manga.find((entry) => Number(entry.id) === id);
+    if (!item || !this._hass || this._pending.has(`m${id}`)) return;
+    const t = strings(this._hass.locale?.language);
+    const before = {
+      status: item.status,
+      chapters: Number(item.chapters) || 0,
+      volumes: Number(item.volumes) || 0,
+      is_rereading: Boolean(item.rereading),
+    };
+    this._pending.add(`m${id}`);
+    this._render(true);
+    try {
+      const result = await this._hass.callService(DOMAIN, 'add_chapter', this._serviceData({ manga_id: id, count: 1 }), undefined, true, true);
+      const response = result?.response;
+      const completed = response?.status === 'completed' && (before.status !== 'completed' || before.is_rereading);
+      const message = completed
+        ? fill(t.manga_completed_toast, { title: item.title })
+        : fill(t.chapter_toast, { title: item.title, n: response?.chapters ?? before.chapters + 1 });
+      this._toast(message, {
+        text: t.undo,
+        action: () => this._undoManga(id, before),
+      });
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    } finally {
+      this._pending.delete(`m${id}`);
+      this._render(true);
+    }
+  }
+
+  async _undoManga(id, before) {
+    if (!this._hass) return;
+    const t = strings(this._hass.locale?.language);
+    try {
+      await this._hass.callService(
+        DOMAIN,
+        'set_manga_list_status',
+        this._serviceData({ manga_id: id, status: before.status, chapters: before.chapters, volumes: before.volumes, is_rereading: before.is_rereading })
+      );
+      this._toast(t.undone);
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    }
+  }
+
+  async _plan(id) {
+    const item = this._season.find((entry) => Number(entry.id) === id);
+    if (!item || !this._hass || this._pending.has(`p${id}`)) return;
+    const t = strings(this._hass.locale?.language);
+    this._pending.add(`p${id}`);
+    this._render(true);
+    try {
+      await this._hass.callService(DOMAIN, 'set_list_status', this._serviceData({ anime_id: id, status: 'plan_to_watch' }));
+      this._toast(fill(t.planned_toast, { title: item.title }));
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    } finally {
+      this._pending.delete(`p${id}`);
       this._render(true);
     }
   }
@@ -638,7 +905,7 @@ if (!customElements.get('anime-tracker-card')) {
   window.customCards.push({
     type: 'anime-tracker-card',
     name: 'Anime Tracker',
-    description: 'Your MyAnimeList anime: what you are watching, with progress, +1 buttons, upcoming broadcasts and statistics.',
+    description: 'Your MyAnimeList lists: what you watch and read, with progress and +1 buttons, upcoming broadcasts, this season and statistics.',
     preview: true,
   });
   console.info(`%c ANIME-TRACKER-CARD %c ${VERSION} `, 'color:#fff;background:#455a64;font-weight:700', 'color:#455a64;background:#fff');
