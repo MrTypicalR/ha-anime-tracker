@@ -1,0 +1,43 @@
+"""Constants for the MyAnimeList integration."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "myanimelist"
+
+OAUTH2_AUTHORIZE: Final = "https://myanimelist.net/v1/oauth2/authorize"
+OAUTH2_TOKEN: Final = "https://myanimelist.net/v1/oauth2/token"
+API_BASE: Final = "https://api.myanimelist.net/v2"
+ANILIST_URL: Final = "https://graphql.anilist.co"
+APICONFIG_URL: Final = "https://myanimelist.net/apiconfig"
+MY_REDIRECT_URL: Final = "https://my.home-assistant.io/redirect/oauth"
+
+CONF_SCAN_INTERVAL: Final = "scan_interval"
+CONF_ENGLISH_TITLES: Final = "english_titles"
+CONF_USE_ANILIST: Final = "use_anilist"
+DEFAULT_SCAN_INTERVAL: Final = 15  # minutes
+MIN_SCAN_INTERVAL: Final = 5
+MAX_SCAN_INTERVAL: Final = 240
+
+# The card is served by the integration itself, so nobody has to add a dashboard resource.
+FRONTEND_URL_BASE: Final = "/myanimelist_static"
+CARD_FILENAME: Final = "myanimelist-card.js"
+
+# How often AniList schedules are fetched again, and how far ahead "upcoming" looks.
+SCHEDULE_REFRESH: Final = timedelta(hours=3)
+UPCOMING_WINDOW: Final = timedelta(days=14)
+UPCOMING_LIMIT: Final = 40
+
+EVENT_NEW_EPISODE: Final = "new_episode"
+
+SERVICE_ADD_EPISODE: Final = "add_episode"
+SERVICE_SET_LIST_STATUS: Final = "set_list_status"
+ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+ATTR_ANIME_ID: Final = "anime_id"
+ATTR_COUNT: Final = "count"
+ATTR_STATUS: Final = "status"
+ATTR_EPISODES: Final = "episodes"
+ATTR_SCORE: Final = "score"
+ATTR_IS_REWATCHING: Final = "is_rewatching"

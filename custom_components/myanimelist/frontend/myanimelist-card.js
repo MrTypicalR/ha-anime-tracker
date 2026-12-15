@@ -1,0 +1,645 @@
+/*
+ * MyAnimeList card for Home Assistant.
+ *
+ * Comes with the MyAnimeList integration, which loads it on every dashboard: no resource has
+ * to be added. It finds the integration's entities by their translation key, so renamed
+ * entities keep working.
+ *
+ *   type: custom:myanimelist-card
+ *   title: Anime          (optional; empty hides it)
+ *   max_items: 12         (optional) titles under Watching
+ *   upcoming_days: 7      (optional) days under Coming up
+ *   show_stats, show_watching, show_upcoming: true | false
+ *   entry_id: ...         (optional) which account, when there are several
+ */
+
+const VERSION = '0.1.0';
+const DOMAIN = 'myanimelist';
+
+const STRINGS = {
+  en: {
+    title: 'Anime',
+    watching: 'Watching',
+    upcoming: 'Coming up',
+    nothing_watching: 'Nothing on your Watching list.',
+    nothing_upcoming: 'No broadcasts in the next {n} days.',
+    ep: 'Ep. {n}',
+    ep_of: 'Ep. {n} of {t}',
+    new_n: '{n} new',
+    left_n: '{n} to go',
+    next: 'Ep. {e} · {when}',
+    next_slot: 'Next: {when}',
+    on_air: 'Airing now',
+    live: 'Live',
+    today: 'today',
+    tomorrow: 'tomorrow',
+    Today: 'Today',
+    Tomorrow: 'Tomorrow',
+    premiere: 'Premiere',
+    rewatch: 'Rewatch',
+    your_score: 'Your score',
+    days: 'Days',
+    episodes: 'Episodes',
+    mean: 'Mean score',
+    completed: 'Completed',
+    plan: 'Plan to watch',
+    watched_toast: '{title}: episode {n} watched',
+    completed_toast: '{title} completed',
+    undo: 'Undo',
+    undone: 'Undone',
+    add_label: 'Mark episode {n} of {title} as watched',
+    more: 'All {n} on MyAnimeList',
+    not_found: 'MyAnimeList was not found. Add the MyAnimeList integration first.',
+    unavailable: 'MyAnimeList cannot be reached right now.',
+    cfg_title: 'Title',
+    cfg_max_items: 'Titles under Watching',
+    cfg_upcoming_days: 'Days under Coming up',
+    cfg_show_stats: 'Statistics',
+    cfg_show_watching: 'Watching',
+    cfg_show_upcoming: 'Coming up',
+    cfg_entry_id: 'Account (only with several)',
+  },
+  nl: {
+    title: 'Anime',
+    watching: 'Aan het kijken',
+    upcoming: 'Binnenkort',
+    nothing_watching: 'Je kijkt nu niets.',
+    nothing_upcoming: 'Geen uitzendingen in de komende {n} dagen.',
+    ep: 'Afl. {n}',
+    ep_of: 'Afl. {n} van {t}',
+    new_n: '{n} nieuw',
+    left_n: 'nog {n}',
+    next: 'Afl. {e} · {when}',
+    next_slot: 'Volgende: {when}',
+    on_air: 'Wordt nu uitgezonden',
+    live: 'Nu',
+    today: 'vandaag',
+    tomorrow: 'morgen',
+    Today: 'Vandaag',
+    Tomorrow: 'Morgen',
+    premiere: 'Première',
+    rewatch: 'Opnieuw',
+    your_score: 'Jouw score',
+    days: 'Dagen',
+    episodes: 'Afleveringen',
+    mean: 'Gem. score',
+    completed: 'Voltooid',
+    plan: 'Wil ik zien',
+    watched_toast: '{title}: aflevering {n} gekeken',
+    completed_toast: '{title} voltooid',
+    undo: 'Ongedaan maken',
+    undone: 'Teruggezet',
+    add_label: 'Aflevering {n} van {title} gekeken',
+    more: 'Alle {n} op MyAnimeList',
+    not_found: 'MyAnimeList niet gevonden. Voeg eerst de MyAnimeList-integratie toe.',
+    unavailable: 'MyAnimeList is nu niet bereikbaar.',
+    cfg_title: 'Titel',
+    cfg_max_items: 'Titels onder Aan het kijken',
+    cfg_upcoming_days: 'Dagen onder Binnenkort',
+    cfg_show_stats: 'Statistieken',
+    cfg_show_watching: 'Aan het kijken',
+    cfg_show_upcoming: 'Binnenkort',
+    cfg_entry_id: 'Account (alleen bij meerdere)',
+  },
+};
+
+const strings = (lang) => STRINGS[String(lang || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en'];
+const esc = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const httpsUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
+const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? ''));
+const DAY = 864e5;
+// Number formats of the Home Assistant profile; 'language' follows the language, 'system' the browser.
+const NUMBER_LOCALES = { comma_decimal: 'en-US', decimal_comma: 'de-DE', space_comma: 'fr-FR' };
+
+const clockOptions = (format) => {
+  if (format === '24') return { hourCycle: 'h23' };
+  if (format === '12') return { hour12: true };
+  if (format === 'system') {
+    const cycle = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    return cycle === 'h11' || cycle === 'h12' ? { hour12: true } : { hourCycle: 'h23' };
+  }
+  return {};
+};
+
+/* Dates and numbers in the language, time zone and clock style of the user. */
+class Fmt {
+  constructor(hass) {
+    const locale = hass.locale || {};
+    this.lang = locale.language || hass.language || 'en';
+    this.t = strings(this.lang);
+    const zone = locale.time_zone === 'server' && hass.config?.time_zone ? { timeZone: hass.config.time_zone } : {};
+    this._numberLang = locale.number_format === 'system' ? undefined : NUMBER_LOCALES[locale.number_format] || this.lang;
+    this._grouping = locale.number_format !== 'none';
+    this._time = new Intl.DateTimeFormat(this.lang, { hour: 'numeric', minute: '2-digit', ...clockOptions(locale.time_format), ...zone });
+    this._weekday = new Intl.DateTimeFormat(this.lang, { weekday: 'short', ...zone });
+    this._date = new Intl.DateTimeFormat(this.lang, { weekday: 'short', day: 'numeric', month: 'short', ...zone });
+    this._key = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', ...zone });
+    this._relative = new Intl.RelativeTimeFormat(this.lang, { numeric: 'always', style: 'short' });
+  }
+
+  time(date) {
+    return this._time.format(date);
+  }
+
+  dayKey(date) {
+    return this._key.format(date);
+  }
+
+  number(value, digits) {
+    return new Intl.NumberFormat(this._numberLang, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      useGrouping: this._grouping,
+    }).format(value);
+  }
+
+  /* Today and tomorrow as day keys. Tomorrow is the first day after today within 23 to 25 hours,
+     so it is also right on the days that daylight saving time starts or ends. */
+  days() {
+    const now = Date.now();
+    const today = this.dayKey(new Date(now));
+    const later = [23, 24, 25].map((hours) => this.dayKey(new Date(now + hours * 36e5))).filter((key) => key > today);
+    return { today, tomorrow: later.sort()[0] };
+  }
+
+  dayLabel(date) {
+    const key = this.dayKey(date);
+    const { today, tomorrow } = this.days();
+    if (key === today) return this.t.Today;
+    if (key === tomorrow) return this.t.Tomorrow;
+    return this._date.format(date);
+  }
+
+  when(date) {
+    const diff = date.getTime() - Date.now();
+    if (diff < 36e5) return this._relative.format(Math.max(1, Math.round(diff / 6e4)), 'minute');
+    const key = this.dayKey(date);
+    const { today, tomorrow } = this.days();
+    if (key === today) return `${this.t.today} ${this.time(date)}`;
+    if (key === tomorrow) return `${this.t.tomorrow} ${this.time(date)}`;
+    if (diff < 6 * DAY) return `${this._weekday.format(date)} ${this.time(date)}`;
+    return this._date.format(date);
+  }
+}
+
+const CSS = `
+  :host { display: block; --mal-tile: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  [hidden] { display: none !important; }
+  ha-card { overflow: hidden; }
+  a { -webkit-tap-highlight-color: transparent; }
+  .wrap { padding: 16px; display: flex; flex-direction: column; gap: 18px; }
+  .head { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--primary-color) 15%, transparent); color: var(--primary-color); }
+  .title { font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--primary-text-color); }
+  .user { font-size: 13px; color: var(--secondary-text-color); text-decoration: none; }
+  .user:hover, .name:hover, .slot-title:hover, .more:hover { text-decoration: underline; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; }
+  .stat { background: var(--mal-tile); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .stat-value { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  .stat-label { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section { display: flex; flex-direction: column; gap: 8px; }
+  h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--primary-text-color); display: flex; align-items: center; gap: 8px; }
+  .count { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); background: var(--mal-tile);
+    border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--mal-tile); min-width: 0; }
+  .item.has-new { box-shadow: inset 3px 0 0 var(--accent-color, var(--primary-color)); }
+  .cover { flex: none; width: 56px; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: var(--divider-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .name { color: var(--primary-text-color); font-size: 14px; font-weight: 600; line-height: 1.3; text-decoration: none;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-text-color);
+    font-variant-numeric: tabular-nums; }
+  .score { color: var(--secondary-text-color); white-space: nowrap; }
+  .pill { border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; border: 1px solid var(--divider-color); white-space: nowrap; }
+  .pill.new { border-color: transparent; background: var(--accent-color, var(--primary-color));
+    color: var(--text-accent-color, var(--text-primary-color, #fff)); }
+  .pill.premiere { border-color: transparent; background: color-mix(in srgb, var(--primary-color) 18%, transparent); color: var(--primary-color); }
+  .bar { position: relative; height: 6px; border-radius: 3px; overflow: hidden;
+    background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); }
+  .bar span { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; }
+  .bar .aired { background: color-mix(in srgb, var(--primary-color) 35%, transparent); }
+  .bar .seen { background: var(--primary-color); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;
+    color: var(--secondary-text-color); min-height: 18px; }
+  .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .next.live, .time.live { color: var(--error-color, #db4437); font-weight: 600; }
+  .stream { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--primary-color); text-decoration: none; white-space: nowrap; }
+  .stream ha-icon { --mdc-icon-size: 16px; }
+  .add { flex: none; width: 44px; height: 44px; border: none; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
+    background: var(--primary-color); color: var(--text-primary-color, #fff); font: 700 15px/1 var(--ha-font-family-body, inherit);
+    transition: transform 0.1s ease, opacity 0.2s ease; }
+  .add:hover { filter: brightness(1.08); }
+  .add:active { transform: scale(0.94); }
+  .add:disabled { opacity: 0.6; cursor: default; }
+  .add:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } .add { transition: none; } }
+  .more { font-size: 13px; color: var(--primary-color); text-decoration: none; align-self: flex-start; }
+  .days { display: flex; flex-direction: column; gap: 12px; }
+  .day-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--secondary-text-color);
+    margin-bottom: 2px; }
+  .slot { display: flex; align-items: center; gap: 10px; padding: 4px 0; min-width: 0; }
+  .time { flex: none; min-width: 48px; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .thumb { flex: none; width: 28px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--divider-color); }
+  .slot-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .slot-title { flex: 0 1 auto; min-width: 0; color: var(--primary-text-color); font-size: 14px; text-decoration: none;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ep { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .empty { font-size: 14px; color: var(--secondary-text-color); }
+  .notice { font-size: 14px; padding: 10px 12px; border-radius: 12px; color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
+`;
+
+class MyAnimeListCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._pending = new Set();
+    this._signature = '';
+    this._items = [];
+    this.shadowRoot.addEventListener('click', (event) => this._onClick(event));
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  static getConfigForm() {
+    const lang = document.querySelector('home-assistant')?.hass?.locale?.language || document.documentElement.lang || navigator.language;
+    const t = strings(lang);
+    return {
+      schema: [
+        { name: 'title', default: t.title, selector: { text: {} } },
+        {
+          type: 'grid',
+          name: '',
+          schema: [
+            { name: 'max_items', default: 12, selector: { number: { min: 1, max: 50, mode: 'box' } } },
+            { name: 'upcoming_days', default: 7, selector: { number: { min: 1, max: 14, mode: 'box' } } },
+          ],
+        },
+        {
+          type: 'grid',
+          name: '',
+          schema: [
+            { name: 'show_stats', default: true, selector: { boolean: {} } },
+            { name: 'show_watching', default: true, selector: { boolean: {} } },
+            { name: 'show_upcoming', default: true, selector: { boolean: {} } },
+          ],
+        },
+        { name: 'entry_id', selector: { config_entry: { integration: DOMAIN } } },
+      ],
+      computeLabel: (schema) => t[`cfg_${schema.name}`] || schema.name,
+    };
+  }
+
+  setConfig(config) {
+    this._config = { max_items: 12, upcoming_days: 7, show_stats: true, show_watching: true, show_upcoming: true, ...(config || {}) };
+    this._signature = '';
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  connectedCallback() {
+    clearInterval(this._timer);
+    this._timer = setInterval(() => this._tick(), 30000);
+    this._render(true);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._timer = undefined;
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  /* The entity IDs of one account, by translation key. */
+  _find() {
+    const hass = this._hass;
+    if (this._groupsOf !== hass.entities) {
+      const groups = {};
+      for (const reg of Object.values(hass.entities || {})) {
+        if (reg.platform !== DOMAIN || !reg.translation_key) continue;
+        (groups[reg.device_id || reg.entity_id] ||= {})[reg.translation_key] = reg.entity_id;
+      }
+      this._groups = Object.values(groups);
+      this._groupsOf = hass.entities;
+    }
+    const wanted = this._config.entry_id;
+    for (const keys of this._groups) {
+      const watching = keys.watching && hass.states[keys.watching];
+      if (!watching) continue;
+      if (wanted && watching.attributes.config_entry_id !== wanted) continue;
+      return keys;
+    }
+    return null;
+  }
+
+  _render(force = false) {
+    if (!this._hass || !this._config) return;
+    const keys = this._find();
+    const signature = JSON.stringify([
+      this._hass.locale,
+      this._config,
+      keys,
+      keys ? Object.values(keys).map((id) => this._hass.states[id]?.last_updated) : null,
+      [...this._pending],
+    ]);
+    if (!force && signature === this._signature) return;
+    this._signature = signature;
+
+    const fmt = new Fmt(this._hass);
+    const t = fmt.t;
+    this._fmt = fmt;
+    this._renderedDay = fmt.dayKey(new Date());
+    this._renderedAt = Date.now();
+
+    if (!keys) {
+      this._items = [];
+      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap"><div class="empty">${esc(t.not_found)}</div></div></ha-card>`;
+      return;
+    }
+
+    const watchingState = this._hass.states[keys.watching];
+    const attrs = watchingState.attributes || {};
+    const items = Array.isArray(attrs.items) ? attrs.items : [];
+    this._items = items;
+    this._entryId = attrs.config_entry_id;
+
+    const title = this._config.title ?? t.title;
+    const profile = httpsUrl(attrs.profile_url);
+    const header = `
+      <div class="head">
+        <div class="logo"><ha-icon icon="mdi:television-play"></ha-icon></div>
+        <div>
+          ${title ? `<div class="title">${esc(title)}</div>` : ''}
+          ${attrs.user ? `<a class="user" href="${esc(profile)}" target="_blank" rel="noreferrer">${esc(attrs.user)}</a>` : ''}
+        </div>
+      </div>`;
+
+    const sections = [];
+    if (watchingState.state === 'unavailable') {
+      sections.push(`<div class="notice">${esc(t.unavailable)}</div>`);
+    } else {
+      if (this._config.show_stats !== false) sections.push(this._stats(keys, fmt));
+      if (this._config.show_watching !== false) sections.push(this._watching(items, attrs, fmt));
+      if (this._config.show_upcoming !== false) sections.push(this._upcoming(keys, fmt));
+    }
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">${header}${sections.join('')}</div></ha-card>`;
+    this._hideBrokenImages();
+    this._updateTimes();
+  }
+
+  /* A cover that does not load leaves the plain placeholder instead of a broken-image icon. */
+  _hideBrokenImages() {
+    // Only the error event: some browsers report lazy images that have not loaded yet as complete.
+    for (const img of this.shadowRoot.querySelectorAll('img')) {
+      img.addEventListener('error', () => img.remove(), { once: true });
+    }
+  }
+
+  _stats(keys, fmt) {
+    const t = fmt.t;
+    const cell = (key, label, digits) => {
+      const state = keys[key] && this._hass.states[keys[key]];
+      const value = state ? Number(state.state) : NaN;
+      if (!state || state.state === '' || !Number.isFinite(value)) return '';
+      return `<div class="stat"><div class="stat-value">${esc(fmt.number(value, digits))}</div><div class="stat-label">${esc(label)}</div></div>`;
+    };
+    const html =
+      cell('days_watched', t.days, 1) +
+      cell('episodes_watched', t.episodes, 0) +
+      cell('mean_score', t.mean, 2) +
+      cell('completed', t.completed, 0) +
+      cell('plan_to_watch', t.plan, 0);
+    return html ? `<div class="stats">${html}</div>` : '';
+  }
+
+  _watching(items, attrs, fmt) {
+    const t = fmt.t;
+    const max = Math.max(1, Number(this._config.max_items) || 12);
+    const rows = items.slice(0, max).map((item) => this._item(item, fmt)).join('');
+    const more =
+      items.length > max && attrs.user
+        ? `<a class="more" href="https://myanimelist.net/animelist/${encodeURIComponent(attrs.user)}?status=1" target="_blank" rel="noreferrer">${esc(fill(t.more, { n: items.length }))}</a>`
+        : '';
+    return `
+      <section>
+        <h2>${esc(t.watching)}<span class="count">${items.length}</span></h2>
+        ${rows ? `<div class="list">${rows}</div>` : `<div class="empty">${esc(t.nothing_watching)}</div>`}
+        ${more}
+      </section>`;
+  }
+
+  _item(item, fmt) {
+    const t = fmt.t;
+    const id = Number(item.id);
+    const watched = Number(item.watched) || 0;
+    const total = Number(item.total) || 0;
+    const aired = item.aired == null ? null : Number(item.aired);
+    const scale = total || (aired != null ? Math.max(aired, watched) : 0);
+    const pct = (n) => (scale ? Math.min(100, Math.max(0, (n / scale) * 100)) : 0);
+    const behind = Number(item.behind) || 0;
+    const url = httpsUrl(item.url);
+    const picture = httpsUrl(item.picture);
+    const progress = total ? fill(t.ep_of, { n: watched, t: total }) : fill(t.ep, { n: watched });
+    const score = Number(item.score) > 0 ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    const pills =
+      (behind > 0 ? `<span class="pill new">${esc(fill(item.airing === 'currently_airing' ? t.new_n : t.left_n, { n: behind }))}</span>` : '') +
+      (item.rewatching ? `<span class="pill">${esc(t.rewatch)}</span>` : '');
+    const bar = scale
+      ? `<div class="bar"><span class="aired" style="width:${aired != null ? pct(aired) : 0}%"></span><span class="seen" style="width:${pct(watched)}%"></span></div>`
+      : '';
+    const next = item.next_airing
+      ? `<span class="next" data-at="${esc(item.next_airing)}" data-kind="next" data-ep="${esc(item.next_episode ?? '')}"></span>`
+      : '<span></span>';
+    const link = Array.isArray(item.streaming) ? item.streaming.find((s) => httpsUrl(s?.url)) : null;
+    const stream = link
+      ? `<a class="stream" href="${esc(httpsUrl(link.url))}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${esc(link.site)}</a>`
+      : '';
+    const label = fill(t.add_label, { n: watched + 1, title: item.title });
+    const pending = this._pending.has(id);
+    const button =
+      total && watched >= total
+        ? ''
+        : `<button class="add" data-action="add" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>`;
+    return `
+      <div class="item${behind > 0 ? ' has-new' : ''}">
+        <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
+          picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
+        }</a>
+        <div class="body">
+          <a class="name" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+          <div class="meta"><span>${esc(progress)}</span>${score}${pills}</div>
+          ${bar}
+          <div class="foot">${next}${stream}</div>
+        </div>
+        ${button}
+      </div>`;
+  }
+
+  _upcoming(keys, fmt) {
+    const t = fmt.t;
+    const days = Math.max(1, Number(this._config.upcoming_days) || 7);
+    const state = keys.next_episode && this._hass.states[keys.next_episode];
+    const list = Array.isArray(state?.attributes?.upcoming) ? state.attributes.upcoming : [];
+    const now = Date.now();
+    const horizon = now + days * DAY;
+    const groups = [];
+    for (const slot of list) {
+      const at = new Date(slot.airing_at);
+      const start = at.getTime();
+      if (!Number.isFinite(start) || start > horizon || start + (Number(slot.minutes) || 24) * 6e4 <= now) continue;
+      const key = fmt.dayKey(at);
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        group = { key, label: fmt.dayLabel(at), rows: [] };
+        groups.push(group);
+      }
+      group.rows.push(this._slot(slot, at, fmt));
+    }
+    const body = groups.length
+      ? `<div class="days">${groups
+          .map((group) => `<div class="day"><div class="day-label">${esc(group.label)}</div>${group.rows.join('')}</div>`)
+          .join('')}</div>`
+      : `<div class="empty">${esc(fill(t.nothing_upcoming, { n: days }))}</div>`;
+    return `<section><h2>${esc(t.upcoming)}</h2>${body}</section>`;
+  }
+
+  _slot(slot, at, fmt) {
+    const t = fmt.t;
+    const url = httpsUrl(slot.url);
+    const picture = httpsUrl(slot.picture);
+    const end = at.getTime() + (Number(slot.minutes) || 24) * 6e4;
+    return `
+      <div class="slot" data-end="${end}">
+        <span class="time" data-at="${esc(slot.airing_at)}" data-kind="slot"></span>
+        ${picture ? `<img class="thumb" src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="thumb"></span>'}
+        <div class="slot-main">
+          <a class="slot-title" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(slot.title)}</a>
+          ${slot.episode != null ? `<span class="ep">#${esc(Number(slot.episode))}</span>` : ''}
+          ${slot.premiere ? `<span class="pill premiere">${esc(t.premiere)}</span>` : ''}
+        </div>
+      </div>`;
+  }
+
+  /* Text that depends on the clock: "Ep. 10 · today 21:00", "Airing now", "21:00". */
+  _timeText(iso, kind, episode) {
+    const fmt = this._fmt;
+    const t = fmt.t;
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return '';
+    const started = at.getTime() <= Date.now();
+    if (kind === 'slot') return started ? t.live : fmt.time(at);
+    if (started) return t.on_air;
+    const when = fmt.when(at);
+    return episode !== '' && episode != null ? fill(t.next, { e: episode, when }) : fill(t.next_slot, { when });
+  }
+
+  _updateTimes() {
+    if (!this._fmt) return;
+    const now = Date.now();
+    for (const el of this.shadowRoot.querySelectorAll('[data-at]')) {
+      el.textContent = this._timeText(el.dataset.at, el.dataset.kind, el.dataset.ep);
+      el.classList.toggle('live', Date.parse(el.dataset.at) <= now);
+    }
+    for (const el of this.shadowRoot.querySelectorAll('[data-end]')) {
+      el.hidden = Number(el.dataset.end) <= now;
+    }
+  }
+
+  _tick() {
+    if (!this._hass || !this._fmt) return;
+    if (this._fmt.dayKey(new Date()) !== this._renderedDay || Date.now() - this._renderedAt > 15 * 6e4) this._render(true);
+    else this._updateTimes();
+  }
+
+  _onClick(event) {
+    const button = event.composedPath().find((el) => el instanceof HTMLElement && el.dataset?.action === 'add');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this._add(Number(button.dataset.id));
+  }
+
+  _serviceData(data) {
+    return this._entryId ? { config_entry_id: this._entryId, ...data } : data;
+  }
+
+  async _add(id) {
+    const item = this._items.find((entry) => Number(entry.id) === id);
+    if (!item || !this._hass || this._pending.has(id)) return;
+    const t = strings(this._hass.locale?.language);
+    const before = { status: item.status, episodes: Number(item.watched) || 0, is_rewatching: Boolean(item.rewatching) };
+    this._pending.add(id);
+    this._render(true);
+    try {
+      const result = await this._hass.callService(DOMAIN, 'add_episode', this._serviceData({ anime_id: id, count: 1 }), undefined, true, true);
+      const response = result?.response;
+      const completed = response?.status === 'completed' && (before.status !== 'completed' || before.is_rewatching);
+      const message = completed
+        ? fill(t.completed_toast, { title: item.title })
+        : fill(t.watched_toast, { title: item.title, n: response?.episodes ?? before.episodes + 1 });
+      this._toast(message, { text: t.undo, action: () => this._undo(id, before) });
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    } finally {
+      this._pending.delete(id);
+      this._render(true);
+    }
+  }
+
+  async _undo(id, before) {
+    if (!this._hass) return;
+    const t = strings(this._hass.locale?.language);
+    try {
+      await this._hass.callService(
+        DOMAIN,
+        'set_list_status',
+        this._serviceData({ anime_id: id, status: before.status, episodes: before.episodes, is_rewatching: before.is_rewatching })
+      );
+      this._toast(t.undone);
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    }
+  }
+
+  _toast(message, action) {
+    this.dispatchEvent(
+      new CustomEvent('hass-notification', {
+        bubbles: true,
+        composed: true,
+        detail: action ? { message, action, duration: 8000 } : { message },
+      })
+    );
+  }
+}
+
+if (!customElements.get('myanimelist-card')) {
+  customElements.define('myanimelist-card', MyAnimeListCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: 'myanimelist-card',
+    name: 'MyAnimeList',
+    description: 'What you are watching, with progress, +1 buttons, upcoming broadcasts and statistics.',
+    preview: true,
+  });
+  console.info(`%c MYANIMELIST-CARD %c ${VERSION} `, 'color:#fff;background:#2e51a2;font-weight:700', 'color:#2e51a2;background:#fff');
+}

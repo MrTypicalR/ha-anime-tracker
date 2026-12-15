@@ -1,0 +1,61 @@
+add_episode:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: myanimelist
+    anime_id:
+      required: true
+      example: 52991
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+    count:
+      default: 1
+      selector:
+        number:
+          min: -100
+          max: 100
+          mode: box
+
+set_list_status:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: myanimelist
+    anime_id:
+      required: true
+      example: 52991
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+    status:
+      selector:
+        select:
+          translation_key: list_status
+          options:
+            - watching
+            - completed
+            - on_hold
+            - dropped
+            - plan_to_watch
+    episodes:
+      selector:
+        number:
+          min: 0
+          max: 100000
+          mode: box
+    score:
+      selector:
+        number:
+          min: 0
+          max: 10
+          mode: slider
+    is_rewatching:
+      selector:
+        boolean:

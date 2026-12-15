@@ -1,0 +1,13 @@
+{
+  "domain": "myanimelist",
+  "name": "MyAnimeList",
+  "codeowners": ["@MrTypicalR"],
+  "config_flow": true,
+  "dependencies": ["application_credentials", "frontend", "http"],
+  "documentation": "https://github.com/MrTypicalR/ha-myanimelist",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/MrTypicalR/ha-myanimelist/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

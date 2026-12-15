@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "calendar": {
+      "broadcasts": { "default": "mdi:calendar-star" }
+    },
+    "event": {
+      "new_episode": { "default": "mdi:new-box" }
+    },
+    "sensor": {
+      "watching": { "default": "mdi:television-play" },
+      "episodes_behind": { "default": "mdi:playlist-play" },
+      "next_episode": { "default": "mdi:calendar-clock" },
+      "completed": { "default": "mdi:check-circle-outline" },
+      "plan_to_watch": { "default": "mdi:bookmark-outline" },
+      "on_hold": { "default": "mdi:pause-circle-outline" },
+      "dropped": { "default": "mdi:close-circle-outline" },
+      "total_entries": { "default": "mdi:format-list-bulleted" },
+      "days_watched": { "default": "mdi:timer-sand" },
+      "episodes_watched": { "default": "mdi:counter" },
+      "mean_score": { "default": "mdi:star-outline" }
+    }
+  },
+  "services": {
+    "add_episode": { "service": "mdi:plus-circle-outline" },
+    "set_list_status": { "service": "mdi:playlist-edit" }
+  }
+}

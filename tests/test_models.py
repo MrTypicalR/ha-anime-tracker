@@ -1,0 +1,369 @@
+"""Tests for the pure helpers in models.py. They need no Home Assistant.
+
+Run: python tests/test_models.py
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+_PATH = Path(__file__).resolve().parents[1] / "custom_components" / "myanimelist" / "models.py"
+_SPEC = importlib.util.spec_from_file_location("mal_models", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+m = importlib.util.module_from_spec(_SPEC)
+sys.modules["mal_models"] = m
+_SPEC.loader.exec_module(m)
+
+NOW = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)  # a Tuesday, 19:00 in Japan
+TODAY = "2026-12-15"
+
+
+def entry(**kwargs):
+    """An AnimeEntry with id 1 and title Test unless given."""
+    values = {"id": 1, "title": "Test"}
+    values.update(kwargs)
+    return m.AnimeEntry(**values)
+
+
+class ParseTests(unittest.TestCase):
+    def test_list_item(self):
+        raw = {
+            "node": {
+                "id": 52991,
+                "title": "Sousou no Frieren",
+                "main_picture": {
+                    "medium": "https://cdn.myanimelist.net/images/anime/1015/138006.jpg",
+                    "large": "https://cdn.myanimelist.net/images/anime/1015/138006l.jpg",
+                },
+                "alternative_titles": {"synonyms": [], "en": "Frieren: Beyond Journey's End", "ja": "x"},
+                "media_type": "tv",
+                "status": "finished_airing",
+                "num_episodes": 28,
+                "average_episode_duration": 1475,
+                "broadcast": {"day_of_the_week": "friday", "start_time": "23:00"},
+                "mean": 9.3,
+                "start_season": {"year": 2023, "season": "fall"},
+            },
+            "list_status": {
+                "status": "watching",
+                "score": 9,
+                "num_episodes_watched": 8,
+                "is_rewatching": False,
+                "updated_at": "2026-12-10T20:15:00+00:00",
+                "start_date": "2026-12-01",
+            },
+        }
+        item = m.parse_list_item(raw)
+        self.assertEqual(item.id, 52991)
+        self.assertEqual(item.display_title(True), "Frieren: Beyond Journey's End")
+        self.assertEqual(item.display_title(False), "Sousou no Frieren")
+        self.assertEqual(item.episode_minutes, 25)
+        self.assertEqual(item.list_status, "watching")
+        self.assertEqual(item.episodes_watched, 8)
+        self.assertEqual(item.score, 9)
+        self.assertEqual(item.season, "fall 2023")
+        self.assertEqual(item.updated_at, datetime(2026, 12, 10, 20, 15, tzinfo=UTC))
+        self.assertEqual(item.start_date, "2026-12-01")
+        self.assertIsNone(item.finish_date)
+        self.assertTrue(item.on_list)
+        self.assertEqual(item.picture, raw["node"]["main_picture"]["medium"])
+        self.assertEqual(item.total_episodes, 28)
+
+    def test_details_without_list_status(self):
+        item = m.parse_list_item({"node": {"id": 5, "title": "X", "num_episodes": 0}})
+        self.assertFalse(item.on_list)
+        self.assertEqual(item.list_status, "plan_to_watch")
+        self.assertIsNone(item.total_episodes)
+
+    def test_details_with_my_list_status(self):
+        item = m.parse_list_item(
+            {"node": {"id": 5, "title": "X", "my_list_status": {"status": "on_hold", "num_episodes_watched": 3}}}
+        )
+        self.assertEqual(item.list_status, "on_hold")
+        self.assertEqual(item.episodes_watched, 3)
+
+    def test_bad_items(self):
+        for raw in ({}, {"node": None}, {"node": {"id": "5"}}, {"node": {"id": True}}, {"node": {"id": 0}}):
+            self.assertIsNone(m.parse_list_item(raw))
+
+    def test_user(self):
+        user = m.parse_user(
+            {
+                "id": 7,
+                "name": "someone",
+                "anime_statistics": {"num_days_watched": 12.4, "num_episodes": 300, "mean_score": 7.8, "bad": "x"},
+            }
+        )
+        self.assertEqual(user.id, 7)
+        self.assertEqual(user.statistics["num_episodes"], 300.0)
+        self.assertNotIn("bad", user.statistics)
+        self.assertEqual(user.profile_url, "https://myanimelist.net/profile/someone")
+
+    def test_apply_list_status(self):
+        item = entry(on_list=False)
+        m.apply_list_status(
+            item,
+            {
+                "status": "watching",
+                "num_episodes_watched": 4,
+                "score": 0,
+                "is_rewatching": False,
+                "updated_at": "2026-12-15T10:00:00+00:00",
+            },
+        )
+        self.assertTrue(item.on_list)
+        self.assertEqual(item.list_status, "watching")
+        self.assertEqual(item.episodes_watched, 4)
+        self.assertEqual(item.updated_at, NOW)
+
+
+class BroadcastTests(unittest.TestCase):
+    def test_weekly_slot(self):
+        times = m.broadcast_times("saturday", "23:00", NOW, NOW + timedelta(days=14))
+        self.assertEqual(
+            times,
+            [datetime(2026, 12, 19, 14, 0, tzinfo=UTC), datetime(2026, 12, 26, 14, 0, tzinfo=UTC)],
+        )
+
+    def test_slot_earlier_today_moves_a_week(self):
+        times = m.broadcast_times("tuesday", "18:00", NOW, NOW + timedelta(days=8))
+        self.assertEqual(times, [datetime(2026, 12, 22, 9, 0, tzinfo=UTC)])
+
+    def test_late_night_slot(self):
+        # 25:30 on Monday is Tuesday 01:30 in Japan, which is Monday 16:30 UTC.
+        times = m.broadcast_times("monday", "25:30", NOW, NOW + timedelta(days=7))
+        self.assertEqual(times, [datetime(2026, 12, 21, 16, 30, tzinfo=UTC)])
+
+    def test_slot_later_tonight(self):
+        start = datetime(2026, 12, 14, 15, 30, tzinfo=UTC)  # Tuesday 00:30 in Japan
+        times = m.broadcast_times("monday", "25:30", start, start + timedelta(hours=2))
+        self.assertEqual(times, [datetime(2026, 12, 14, 16, 30, tzinfo=UTC)])
+
+    def test_invalid(self):
+        end = NOW + timedelta(days=7)
+        self.assertEqual(m.broadcast_times(None, "23:00", NOW, end), [])
+        self.assertEqual(m.broadcast_times("friday", "late", NOW, end), [])
+        self.assertEqual(m.broadcast_times("friday", "23:75", NOW, end), [])
+        self.assertEqual(m.broadcast_times("someday", "23:00", NOW, end), [])
+
+
+class ScheduleTests(unittest.TestCase):
+    @staticmethod
+    def media():
+        start = int(NOW.timestamp())
+        return {
+            "idMal": 1,
+            "episodes": 12,
+            "status": "RELEASING",
+            "nextAiringEpisode": {"airingAt": start + 2 * 86400, "episode": 10},
+            "airingSchedule": {
+                "nodes": [
+                    {"airingAt": start + 2 * 86400, "episode": 10},
+                    {"airingAt": start + 9 * 86400, "episode": 11},
+                ]
+            },
+            "externalLinks": [
+                {"site": "Crunchyroll", "url": "https://www.crunchyroll.com/series/abc", "type": "STREAMING"},
+                {"site": "Crunchyroll", "url": "https://www.crunchyroll.com/de/series/abc", "type": "STREAMING"},
+                {"site": "Netflix", "url": "https://www.netflix.com/title/1", "type": "STREAMING", "isDisabled": True},
+                {"site": "Twitter", "url": "https://twitter.com/x", "type": "SOCIAL"},
+                {"site": "Bad", "url": "javascript:alert(1)", "type": "STREAMING"},
+            ],
+        }
+
+    def test_parse(self):
+        mal_id, schedule = m.parse_anilist_media(self.media())
+        self.assertEqual(mal_id, 1)
+        self.assertEqual([airing.episode for airing in schedule.airings], [10, 11])
+        self.assertEqual(schedule.aired_episodes, 9)
+        self.assertEqual(schedule.total_episodes, 12)
+        self.assertEqual(schedule.streaming, (("Crunchyroll", "https://www.crunchyroll.com/series/abc"),))
+        self.assertIsNone(m.parse_anilist_media({"idMal": None}))
+
+    def test_apply_with_anilist(self):
+        _, schedule = m.parse_anilist_media(self.media())
+        item = entry(list_status="watching", episodes_watched=7, airing_status="currently_airing")
+        m.apply_schedules([item], {1: schedule}, NOW)
+        self.assertEqual(item.aired_episodes, 9)
+        self.assertEqual(item.behind, 2)
+        self.assertEqual(item.total_episodes, 12)
+        self.assertEqual(item.next_airing.episode, 10)
+        self.assertEqual(item.schedule_source, "anilist")
+
+    def test_episode_on_air_now_and_later(self):
+        _, schedule = m.parse_anilist_media(self.media())
+        item = entry(list_status="watching", episodes_watched=9)
+        m.apply_schedules([item], {1: schedule}, NOW + timedelta(days=2, minutes=10))
+        self.assertEqual(item.next_airing.episode, 10)  # still on air
+        self.assertEqual(item.aired_episodes, 10)
+        self.assertEqual(item.behind, 1)
+        m.apply_schedules([item], {1: schedule}, NOW + timedelta(days=30))
+        self.assertEqual(item.schedule, ())
+        self.assertEqual(item.aired_episodes, 11)
+
+    def test_broadcast_fallback(self):
+        item = entry(
+            list_status="watching",
+            airing_status="currently_airing",
+            broadcast_day="saturday",
+            broadcast_time="23:00",
+            episodes_watched=3,
+        )
+        m.apply_schedules([item], {}, NOW)
+        self.assertEqual(item.schedule_source, "broadcast")
+        self.assertEqual(item.next_airing.airing_at, datetime(2026, 12, 19, 14, 0, tzinfo=UTC))
+        self.assertIsNone(item.next_airing.episode)
+        self.assertIsNone(item.behind)
+        self.assertEqual(len(item.schedule), 6)
+
+    def test_finished_and_not_yet_aired(self):
+        done = entry(id=2, airing_status="finished_airing", num_episodes=24, episodes_watched=10, list_status="watching")
+        soon = entry(id=3, airing_status="not_yet_aired", list_status="plan_to_watch")
+        m.apply_schedules([done, soon], {}, NOW)
+        self.assertEqual(done.behind, 14)
+        self.assertEqual(soon.aired_episodes, 0)
+        self.assertEqual(soon.schedule, ())
+
+    def test_upcoming_premiere_only_for_plan_to_watch(self):
+        first = NOW + timedelta(days=1)
+        week = timedelta(days=7)
+        watching = entry(id=1, title="B", list_status="watching", schedule=(m.Airing(first, 5), m.Airing(first + week, 6)))
+        planned = entry(id=2, title="A", list_status="plan_to_watch", schedule=(m.Airing(first, 1), m.Airing(first + week, 2)))
+        dropped = entry(id=3, title="C", list_status="dropped", schedule=(m.Airing(first, 3),))
+        found = m.upcoming_airings([watching, planned, dropped], NOW, NOW + timedelta(days=14))
+        self.assertEqual([(item.id, airing.episode) for item, airing in found], [(2, 1), (1, 5), (1, 6)])
+
+    def test_wants_anilist(self):
+        self.assertTrue(m.wants_anilist(entry(list_status="watching", airing_status="finished_airing")))
+        self.assertTrue(m.wants_anilist(entry(list_status="plan_to_watch", airing_status="not_yet_aired")))
+        self.assertFalse(m.wants_anilist(entry(list_status="plan_to_watch", airing_status="finished_airing")))
+        self.assertFalse(m.wants_anilist(entry(list_status="completed")))
+        self.assertTrue(m.wants_anilist(entry(list_status="completed", is_rewatching=True)))
+
+
+class ProgressTests(unittest.TestCase):
+    def test_first_episode_starts_watching(self):
+        item = entry(list_status="plan_to_watch", num_episodes=12)
+        self.assertEqual(
+            m.progress_update(item, 1, TODAY),
+            {"num_watched_episodes": 1, "status": "watching", "start_date": TODAY},
+        )
+
+    def test_middle_episode(self):
+        item = entry(list_status="watching", num_episodes=12, episodes_watched=5, start_date="2026-12-01")
+        self.assertEqual(m.progress_update(item, 1, TODAY), {"num_watched_episodes": 6})
+
+    def test_last_episode_completes(self):
+        item = entry(list_status="watching", num_episodes=12, episodes_watched=11, start_date="2026-12-01")
+        self.assertEqual(
+            m.progress_update(item, 1, TODAY),
+            {"num_watched_episodes": 12, "status": "completed", "finish_date": TODAY},
+        )
+
+    def test_rewatch_completes(self):
+        item = entry(
+            list_status="completed",
+            is_rewatching=True,
+            times_rewatched=1,
+            num_episodes=12,
+            episodes_watched=11,
+            start_date="2025-01-01",
+            finish_date="2025-02-01",
+        )
+        self.assertEqual(
+            m.progress_update(item, 1, TODAY),
+            {"num_watched_episodes": 12, "is_rewatching": False, "num_times_rewatched": 2, "status": "completed"},
+        )
+
+    def test_rewatch_middle_keeps_status(self):
+        item = entry(list_status="completed", is_rewatching=True, num_episodes=12, episodes_watched=3, start_date="2025-01-01")
+        self.assertEqual(m.progress_update(item, 1, TODAY), {"num_watched_episodes": 4})
+
+    def test_unknown_total(self):
+        item = entry(list_status="watching", episodes_watched=1130, start_date="2020-01-01")
+        self.assertEqual(m.progress_update(item, 2, TODAY), {"num_watched_episodes": 1132})
+
+    def test_anilist_total_does_not_complete(self):
+        item = entry(list_status="watching", anilist_episodes=12, episodes_watched=11, start_date="2026-12-01")
+        self.assertEqual(m.progress_update(item, 1, TODAY), {"num_watched_episodes": 12})
+
+    def test_take_back_from_completed(self):
+        item = entry(
+            list_status="completed",
+            num_episodes=12,
+            episodes_watched=12,
+            start_date="2026-12-01",
+            finish_date="2026-12-14",
+        )
+        self.assertEqual(m.progress_update(item, -1, TODAY), {"num_watched_episodes": 11, "status": "watching"})
+
+    def test_on_hold_resumes(self):
+        item = entry(list_status="on_hold", num_episodes=12, episodes_watched=4, start_date="2026-01-01")
+        self.assertEqual(m.progress_update(item, 1, TODAY), {"num_watched_episodes": 5, "status": "watching"})
+
+    def test_never_below_zero(self):
+        item = entry(list_status="watching", start_date="2026-01-01")
+        self.assertEqual(m.progress_update(item, -3, TODAY), {"num_watched_episodes": 0})
+
+
+class StatsTests(unittest.TestCase):
+    def test_from_profile(self):
+        user = m.UserInfo(id=1, name="x", statistics={"num_days_watched": 12.4, "num_episodes": 300.0, "mean_score": 7.81})
+        self.assertEqual(m.days_watched(user, []), 12.4)
+        self.assertEqual(m.episodes_watched(user, []), 300)
+        self.assertEqual(m.mean_score(user, []), 7.81)
+
+    def test_fallback_from_list(self):
+        user = m.UserInfo(id=1, name="x")
+        items = [
+            entry(id=1, episodes_watched=12, num_episodes=12, times_rewatched=1, episode_minutes=24, score=8),
+            entry(id=2, episodes_watched=6, episode_minutes=24),
+        ]
+        self.assertEqual(m.episodes_watched(user, items), 30)
+        self.assertEqual(m.days_watched(user, items), 0.5)
+        self.assertEqual(m.mean_score(user, items), 8.0)
+        self.assertIsNone(m.mean_score(user, [entry()]))
+
+    def test_counts_and_sorting(self):
+        caught_up = entry(id=1, title="A", list_status="watching", updated_at=NOW - timedelta(days=2), aired_episodes=5, episodes_watched=5)
+        behind = entry(id=2, title="B", list_status="watching", updated_at=NOW - timedelta(days=5), aired_episodes=6, episodes_watched=4)
+        rewatch = entry(id=3, title="C", list_status="completed", is_rewatching=True, updated_at=NOW)
+        planned = entry(id=4, title="D", list_status="plan_to_watch")
+        items = [caught_up, behind, rewatch, planned]
+        self.assertEqual([item.id for item in m.watching_sorted(items)], [2, 3, 1])
+        counts = m.status_counts(items)
+        self.assertEqual(counts["watching"], 3)
+        self.assertEqual(counts["completed"], 1)
+        self.assertEqual(counts["plan_to_watch"], 1)
+        self.assertEqual(counts["total"], 4)
+
+    def test_card_item(self):
+        item = entry(
+            id=9,
+            title="T",
+            title_en="E",
+            list_status="watching",
+            episodes_watched=2,
+            num_episodes=12,
+            streaming=(("Crunchyroll", "https://c"),),
+            schedule=(m.Airing(NOW, 3),),
+            aired_episodes=2,
+        )
+        card = m.card_item(item, prefer_english=True)
+        self.assertEqual(card["title"], "E")
+        self.assertEqual(card["next_episode"], 3)
+        self.assertEqual(card["next_airing"], "2026-12-15T10:00:00+00:00")
+        self.assertEqual(card["behind"], 0)
+        self.assertEqual(card["streaming"], [{"site": "Crunchyroll", "url": "https://c"}])
+        self.assertEqual(card["url"], "https://myanimelist.net/anime/9")
+        upcoming = m.upcoming_item(item, item.schedule[0], prefer_english=False)
+        self.assertEqual(upcoming["title"], "T")
+        self.assertFalse(upcoming["premiere"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

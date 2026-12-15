@@ -1,0 +1,196 @@
+{
+  "application_credentials": {
+    "description": "MyAnimeList werkt met een eigen API-client. Maak er een aan op [MyAnimeList API]({apiconfig_url}) met **Create ID**: kies bij App Type **web** en vul bij App Redirect URL `{redirect_url}` in. Vul daarna hier de Client ID en de Client Secret in."
+  },
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Kies de API-client"
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen bij MyAnimeList",
+        "description": "De login bij MyAnimeList is verlopen of ingetrokken. Log opnieuw in om verder te gaan."
+      }
+    },
+    "abort": {
+      "already_configured": "Dit MyAnimeList-account is al ingesteld.",
+      "authorize_url_timeout": "Het maken van de inloglink duurde te lang.",
+      "cannot_connect": "MyAnimeList was na het inloggen niet bereikbaar. Probeer het later opnieuw.",
+      "missing_configuration": "De MyAnimeList-integratie is niet ingesteld.",
+      "missing_credentials": "Vul eerst de Client ID en de Client Secret van je MyAnimeList-API-client in.",
+      "no_url_available": "Geen adres beschikbaar. Controleer de netwerkinstellingen (URL's) van Home Assistant.",
+      "oauth_error": "MyAnimeList stuurde ongeldige tokengegevens.",
+      "oauth_failed": "Fout bij het ophalen van de toegangstoken bij MyAnimeList.",
+      "oauth_implementation_unavailable": "De applicatiegegevens zijn niet beschikbaar.",
+      "oauth_timeout": "Het ophalen van de toegangstoken bij MyAnimeList duurde te lang.",
+      "oauth_unauthorized": "MyAnimeList weigerde de login. Controleer de Client ID, de Client Secret en de App Redirect URL.",
+      "reauth_successful": "Opnieuw ingelogd.",
+      "user_rejected_authorize": "Het koppelen is geweigerd: {error}",
+      "wrong_account": "Je bent ingelogd met een ander MyAnimeList-account. Log in met het account dat al was ingesteld."
+    },
+    "create_entry": {
+      "default": "Ingelogd bij MyAnimeList."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties voor MyAnimeList",
+        "data": {
+          "scan_interval": "Bijwerken elke",
+          "english_titles": "Engelse titels",
+          "use_anilist": "Uitzendtijden van AniList"
+        },
+        "data_description": {
+          "scan_interval": "Hoe vaak je lijst bij MyAnimeList wordt opgehaald.",
+          "english_titles": "Toon de Engelse titel als MyAnimeList die heeft, in plaats van de hoofdtitel.",
+          "use_anilist": "AniList weet de precieze tijd en het nummer van komende afleveringen, en waar ze te zien zijn. Alleen de MyAnimeList-nummers van anime die je kijkt of wilt zien worden verstuurd, zonder je gebruikersnaam. Staat dit uit, dan wordt het wekelijkse uitzendmoment van MyAnimeList gebruikt."
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "broadcasts": {
+        "name": "Uitzendingen"
+      }
+    },
+    "event": {
+      "new_episode": {
+        "name": "Nieuwe aflevering",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_episode": "Nieuwe aflevering"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "watching": {
+        "name": "Aan het kijken"
+      },
+      "episodes_behind": {
+        "name": "Nog te kijken"
+      },
+      "next_episode": {
+        "name": "Volgende aflevering"
+      },
+      "completed": {
+        "name": "Voltooid"
+      },
+      "plan_to_watch": {
+        "name": "Wil ik zien"
+      },
+      "on_hold": {
+        "name": "Gepauzeerd"
+      },
+      "dropped": {
+        "name": "Gestopt"
+      },
+      "total_entries": {
+        "name": "Op je lijst"
+      },
+      "days_watched": {
+        "name": "Dagen gekeken"
+      },
+      "episodes_watched": {
+        "name": "Afleveringen gekeken"
+      },
+      "mean_score": {
+        "name": "Gemiddelde score"
+      }
+    }
+  },
+  "selector": {
+    "list_status": {
+      "options": {
+        "watching": "Aan het kijken",
+        "completed": "Voltooid",
+        "on_hold": "Gepauzeerd",
+        "dropped": "Gestopt",
+        "plan_to_watch": "Wil ik zien"
+      }
+    }
+  },
+  "services": {
+    "add_episode": {
+      "name": "Aflevering gekeken",
+      "description": "Telt gekeken afleveringen op bij een anime op MyAnimeList. Een geplande, gepauzeerde of gestopte anime gaat naar Aan het kijken; na de laatste aflevering wordt hij Voltooid.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "anime_id": {
+          "name": "Anime-nummer",
+          "description": "Het nummer in het adres van de anime op MyAnimeList, zoals in myanimelist.net/anime/52991."
+        },
+        "count": {
+          "name": "Aantal",
+          "description": "Hoeveel afleveringen erbij. Met een negatief getal haal je afleveringen terug."
+        }
+      }
+    },
+    "set_list_status": {
+      "name": "Lijststatus instellen",
+      "description": "Wijzigt de status, het aantal gekeken afleveringen, de score of 'opnieuw kijken' van een anime op MyAnimeList.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "anime_id": {
+          "name": "Anime-nummer",
+          "description": "Het nummer in het adres van de anime op MyAnimeList, zoals in myanimelist.net/anime/52991."
+        },
+        "status": {
+          "name": "Status",
+          "description": "De nieuwe status op je lijst."
+        },
+        "episodes": {
+          "name": "Gekeken afleveringen",
+          "description": "Het aantal gekeken afleveringen."
+        },
+        "score": {
+          "name": "Score",
+          "description": "Je score van 1 tot 10; 0 haalt de score weg."
+        },
+        "is_rewatching": {
+          "name": "Opnieuw kijken",
+          "description": "Of je hem opnieuw kijkt."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "De login bij MyAnimeList werkt niet meer. Log opnieuw in."
+    },
+    "update_failed": {
+      "message": "Je lijst kon niet worden opgehaald bij MyAnimeList: {error}"
+    },
+    "request_failed": {
+      "message": "MyAnimeList accepteerde de wijziging niet: {error}"
+    },
+    "anime_not_found": {
+      "message": "MyAnimeList heeft geen anime met nummer {anime_id}."
+    },
+    "entry_not_found": {
+      "message": "Er is geen MyAnimeList-account met dat nummer."
+    },
+    "entry_not_loaded": {
+      "message": "Het MyAnimeList-account is niet geladen."
+    },
+    "entry_ambiguous": {
+      "message": "Er is meer dan één MyAnimeList-account. Kies er een bij Account."
+    },
+    "count_zero": {
+      "message": "Aantal mag niet 0 zijn."
+    },
+    "nothing_to_change": {
+      "message": "Geef minstens een status, een aantal gekeken afleveringen, een score of 'opnieuw kijken' op."
+    }
+  }
+}

@@ -1,0 +1,158 @@
+<!doctype html>
+<!--
+  Preview of the MyAnimeList card with made-up data, outside Home Assistant.
+  Open this file in a browser. ha-card and ha-icon are simple stand-ins, so icons show as squares.
+-->
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>MyAnimeList card preview</title>
+<style>
+  :root {
+    --primary-color: #03a9f4; --accent-color: #ff9800; --text-primary-color: #fff; --text-accent-color: #fff;
+    --primary-text-color: #212121; --secondary-text-color: #727272; --primary-background-color: #fafafa;
+    --card-background-color: #fff; --secondary-background-color: #e5e5e5; --divider-color: rgba(0, 0, 0, 0.12);
+    --error-color: #db4437; --warning-color: #ffa600;
+  }
+  body.dark {
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-background-color: #111;
+    --card-background-color: #1c1c1c; --secondary-background-color: #282828; --divider-color: rgba(225, 225, 225, 0.12);
+  }
+  body { margin: 0; padding: 16px; font-family: Roboto, system-ui, sans-serif; background: var(--primary-background-color); }
+  .bar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+  #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: #323232; color: #fff; padding: 12px 16px;
+    border-radius: 8px; font-size: 14px; display: none; gap: 16px; align-items: center; }
+  #toast button { background: none; border: none; color: #03a9f4; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="theme">Light / dark</button>
+  <button id="lang">nl / en</button>
+  <button id="empty">Empty / full</button>
+</div>
+<div class="grid">
+  <myanimelist-card id="narrow"></myanimelist-card>
+  <myanimelist-card id="wide"></myanimelist-card>
+</div>
+<div id="toast"><span></span><button></button></div>
+
+<script>
+  customElements.define('ha-card', class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML =
+        '<style>:host{display:block;background:var(--card-background-color);border-radius:12px;' +
+        'box-shadow:0 0 0 1px var(--divider-color);color:var(--primary-text-color)}</style><slot></slot>';
+    }
+  });
+  customElements.define('ha-icon', class extends HTMLElement {
+    connectedCallback() {
+      Object.assign(this.style, { display: 'inline-block', width: 'var(--mdc-icon-size, 24px)', height: 'var(--mdc-icon-size, 24px)',
+        borderRadius: '30%', background: 'currentColor', opacity: '0.4' });
+    }
+  });
+</script>
+<script src="../custom_components/myanimelist/frontend/myanimelist-card.js"></script>
+<script>
+  const now = Date.now();
+  const H = 36e5, D = 864e5;
+  const at = (ms) => new Date(ms).toISOString();
+  const cover = (id) => `https://cdn.myanimelist.net/images/anime/${id}.jpg`;
+  let language = 'nl';
+  let empty = false;
+
+  const watching = [
+    { id: 59978, title: 'Sousou no Frieren 2nd Season', picture: cover('1921/154528'), url: 'https://myanimelist.net/anime/59978',
+      status: 'watching', rewatching: false, airing: 'currently_airing', media_type: 'tv', watched: 3, total: 10, aired: 5, behind: 2,
+      score: null, next_episode: 6, next_airing: at(now + 2 * D + 3 * H), streaming: [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/' }] },
+    { id: 21, title: 'One Piece', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', status: 'watching',
+      rewatching: false, airing: 'currently_airing', media_type: 'tv', watched: 1150, total: null, aired: 1151, behind: 1, score: 9,
+      next_episode: 1152, next_airing: at(now + 40 * 6e4), streaming: [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/' }] },
+    { id: 57334, title: 'Dandadan 2nd Season', picture: cover('1386/147327'), url: 'https://myanimelist.net/anime/57334', status: 'watching',
+      rewatching: false, airing: 'finished_airing', media_type: 'tv', watched: 8, total: 12, aired: 12, behind: 4, score: 8,
+      next_episode: null, next_airing: null, streaming: [{ site: 'Netflix', url: 'https://www.netflix.com/' }] },
+    { id: 1, title: 'Cowboy Bebop', picture: cover('4/19644'), url: 'https://myanimelist.net/anime/1', status: 'completed',
+      rewatching: true, airing: 'finished_airing', media_type: 'tv', watched: 26, total: 26, aired: 26, behind: 0, score: 10,
+      next_episode: null, next_airing: null, streaming: [] },
+    { id: 99999, title: 'Een titel die heel erg lang is zodat hij over twee regels moet worden afgebroken in de kaart', picture: null,
+      url: 'https://myanimelist.net/anime/99999', status: 'watching', rewatching: false, airing: 'currently_airing', media_type: 'tv',
+      watched: 2, total: null, aired: null, behind: null, score: null, next_episode: null, next_airing: at(now + 5 * D), streaming: [] },
+  ];
+  const upcoming = [
+    { id: 21, title: 'One Piece', episode: 1152, airing_at: at(now + 40 * 6e4), minutes: 24, picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', status: 'watching', premiere: false },
+    { id: 59978, title: 'Sousou no Frieren 2nd Season', episode: 6, airing_at: at(now + 2 * D + 3 * H), minutes: 24, picture: cover('1921/154528'), url: 'https://myanimelist.net/anime/59978', status: 'watching', premiere: false },
+    { id: 60000, title: 'Nieuwe serie', episode: 1, airing_at: at(now + 3 * D + 5 * H), minutes: 24, picture: null, url: 'https://myanimelist.net/anime/60000', status: 'plan_to_watch', premiere: true },
+    { id: 99999, title: 'Een titel die heel erg lang is zodat hij over twee regels moet worden afgebroken in de kaart', episode: null, airing_at: at(now + 5 * D), minutes: 24, picture: null, url: 'https://myanimelist.net/anime/99999', status: 'watching', premiere: false },
+    { id: 21, title: 'One Piece', episode: 1153, airing_at: at(now + 7 * D + 40 * 6e4), minutes: 24, picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', status: 'watching', premiere: false },
+  ];
+
+  const entities = {};
+  const states = {};
+  function add(key, entity_id, state, attributes = {}) {
+    entities[entity_id] = { entity_id, platform: 'myanimelist', translation_key: key, device_id: 'mal' };
+    states[entity_id] = { entity_id, state: String(state), attributes, last_updated: new Date().toISOString() + Math.random() };
+  }
+  function build() {
+    const items = empty ? [] : watching;
+    add('watching', 'sensor.myanimelist_aan_het_kijken', items.length, {
+      items, user: 'voorbeeld', profile_url: 'https://myanimelist.net/profile/voorbeeld', config_entry_id: 'abc' });
+    add('next_episode', 'sensor.myanimelist_volgende_aflevering', empty ? 'unknown' : upcoming[0].airing_at, { upcoming: empty ? [] : upcoming });
+    add('episodes_behind', 'sensor.myanimelist_nog_te_kijken', 7);
+    add('days_watched', 'sensor.myanimelist_dagen_gekeken', 41.73);
+    add('episodes_watched', 'sensor.myanimelist_afleveringen_gekeken', 2511);
+    add('mean_score', 'sensor.myanimelist_gemiddelde_score', 7.84);
+    add('completed', 'sensor.myanimelist_voltooid', 96);
+    add('plan_to_watch', 'sensor.myanimelist_wil_ik_zien', 31);
+  }
+
+  function hass() {
+    return {
+      locale: { language, time_zone: 'local', time_format: 'language' },
+      language,
+      config: { time_zone: 'Europe/Amsterdam' },
+      entities, states,
+      async callService(domain, service, data) {
+        console.log('callService', domain, service, JSON.stringify(data));
+        await new Promise((r) => setTimeout(r, 700));
+        const item = watching.find((w) => w.id === data.anime_id);
+        if (service === 'add_episode') {
+          item.watched += data.count;
+          item.behind = item.aired != null ? Math.max(0, item.aired - item.watched) : null;
+          if (item.total && item.watched >= item.total) { item.status = 'completed'; item.rewatching = false; }
+        } else {
+          item.watched = data.episodes; item.status = data.status; item.rewatching = data.is_rewatching;
+          item.behind = item.aired != null ? Math.max(0, item.aired - item.watched) : null;
+        }
+        build();
+        setTimeout(push, 0);
+        return { context: {}, response: { anime_id: item.id, status: item.status, episodes: item.watched } };
+      },
+    };
+  }
+  function push() {
+    for (const card of document.querySelectorAll('myanimelist-card')) card.hass = hass();
+  }
+
+  document.addEventListener('hass-notification', (event) => {
+    const toast = document.getElementById('toast');
+    toast.querySelector('span').textContent = event.detail.message;
+    const button = toast.querySelector('button');
+    button.textContent = event.detail.action ? event.detail.action.text : '';
+    button.onclick = () => { toast.style.display = 'none'; event.detail.action?.action(); };
+    toast.style.display = 'flex';
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (toast.style.display = 'none'), event.detail.duration || 3000);
+  });
+  document.getElementById('theme').onclick = () => document.body.classList.toggle('dark');
+  document.getElementById('lang').onclick = () => { language = language === 'nl' ? 'en' : 'nl'; push(); };
+  document.getElementById('empty').onclick = () => { empty = !empty; build(); push(); };
+
+  build();
+  document.getElementById('narrow').setConfig({});
+  document.getElementById('wide').setConfig({ title: 'Anime', max_items: 4 });
+  push();
+</script>
+</body>
+</html>

@@ -1,0 +1,558 @@
+"""Data model and pure helpers for the MyAnimeList integration.
+
+Nothing in this module talks to the network or imports Home Assistant, so it can be
+tested on its own (see tests/test_models.py).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
+
+# MyAnimeList gives broadcast slots in Japanese time. Japan has no daylight saving time.
+JST = timezone(timedelta(hours=9), "JST")
+WEEKDAYS = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
+DEFAULT_EPISODE_MINUTES = 24
+# How far ahead a weekly MyAnimeList broadcast slot is repeated when AniList has no schedule.
+BROADCAST_HORIZON = timedelta(weeks=6)
+ANIME_URL = "https://myanimelist.net/anime/{}"
+
+WATCHING = "watching"
+COMPLETED = "completed"
+ON_HOLD = "on_hold"
+DROPPED = "dropped"
+PLAN_TO_WATCH = "plan_to_watch"
+LIST_STATUSES = (WATCHING, COMPLETED, ON_HOLD, DROPPED, PLAN_TO_WATCH)
+
+CURRENTLY_AIRING = "currently_airing"
+NOT_YET_AIRED = "not_yet_aired"
+FINISHED_AIRING = "finished_airing"
+
+SOURCE_ANILIST = "anilist"
+SOURCE_BROADCAST = "broadcast"
+
+
+def _int(value: Any, default: int = 0) -> int:
+    """Return value as int, or default when it is missing or not a number."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(float(value))
+        except ValueError:
+            return default
+    return default
+
+
+def _float(value: Any) -> float | None:
+    """Return value as float, or None when it is missing or not a number."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    """Return value when it is a mapping, else an empty one."""
+    return value if isinstance(value, Mapping) else {}
+
+
+def _text(value: Any) -> str | None:
+    """Return value when it is a non-empty string, else None."""
+    return value if isinstance(value, str) and value else None
+
+
+def parse_datetime(value: Any) -> datetime | None:
+    """Parse an ISO 8601 timestamp from MyAnimeList into an aware UTC datetime."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class Airing:
+    """One broadcast. episode is None when only the weekly slot is known."""
+
+    airing_at: datetime
+    episode: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Schedule:
+    """What AniList knows about the broadcasts of one anime."""
+
+    airings: tuple[Airing, ...] = ()
+    aired_episodes: int | None = None
+    total_episodes: int | None = None
+    streaming: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(slots=True)
+class AnimeEntry:
+    """An anime with the user's list status for it."""
+
+    id: int
+    title: str
+    title_en: str | None = None
+    picture: str | None = None
+    picture_large: str | None = None
+    media_type: str | None = None
+    airing_status: str | None = None
+    num_episodes: int = 0
+    episode_minutes: int | None = None
+    broadcast_day: str | None = None
+    broadcast_time: str | None = None
+    mean: float | None = None
+    season: str | None = None
+    on_list: bool = True
+    list_status: str = PLAN_TO_WATCH
+    score: int = 0
+    episodes_watched: int = 0
+    is_rewatching: bool = False
+    times_rewatched: int = 0
+    updated_at: datetime | None = None
+    start_date: str | None = None
+    finish_date: str | None = None
+    # Filled in by apply_schedules.
+    anilist_episodes: int | None = None
+    schedule: tuple[Airing, ...] = ()
+    schedule_source: str | None = None
+    aired_episodes: int | None = None
+    streaming: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def url(self) -> str:
+        """Link to the anime on MyAnimeList."""
+        return ANIME_URL.format(self.id)
+
+    @property
+    def minutes(self) -> int:
+        """Length of an episode in minutes."""
+        return self.episode_minutes or DEFAULT_EPISODE_MINUTES
+
+    @property
+    def total_episodes(self) -> int | None:
+        """Number of episodes, from MyAnimeList or else AniList. None while unknown."""
+        return self.num_episodes or self.anilist_episodes or None
+
+    @property
+    def next_airing(self) -> Airing | None:
+        """The broadcast that is on now or comes first."""
+        return self.schedule[0] if self.schedule else None
+
+    @property
+    def behind(self) -> int | None:
+        """Episodes that have aired but are not marked as watched yet."""
+        if self.aired_episodes is None:
+            return None
+        return max(0, self.aired_episodes - self.episodes_watched)
+
+    @property
+    def in_watching(self) -> bool:
+        """Whether MyAnimeList shows it under Watching (which includes rewatches)."""
+        return self.list_status == WATCHING or (self.list_status == COMPLETED and self.is_rewatching)
+
+    def display_title(self, prefer_english: bool) -> str:
+        """The title to show: the English one when asked for and known."""
+        if prefer_english and self.title_en:
+            return self.title_en
+        return self.title
+
+
+@dataclass(slots=True)
+class UserInfo:
+    """The logged-in MyAnimeList user."""
+
+    id: int
+    name: str
+    picture: str | None = None
+    statistics: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def profile_url(self) -> str:
+        """Link to the user's profile."""
+        return f"https://myanimelist.net/profile/{self.name}"
+
+
+def parse_user(raw: Mapping[str, Any]) -> UserInfo:
+    """Parse GET /users/@me."""
+    statistics: dict[str, float] = {}
+    for key, value in _mapping(raw.get("anime_statistics")).items():
+        number = _float(value)
+        if number is not None:
+            statistics[str(key)] = number
+    return UserInfo(
+        id=_int(raw.get("id")),
+        name=str(raw.get("name") or ""),
+        picture=_text(raw.get("picture")),
+        statistics=statistics,
+    )
+
+
+def parse_list_item(raw: Mapping[str, Any]) -> AnimeEntry | None:
+    """Parse one item of a user's anime list: the anime (node) and its list status.
+
+    An anime from GET /anime/{id} can be parsed too, as {"node": anime}; its list status is
+    then in node.my_list_status.
+    """
+    node = raw.get("node")
+    if not isinstance(node, Mapping):
+        return None
+    anime_id = node.get("id")
+    if not isinstance(anime_id, int) or isinstance(anime_id, bool) or anime_id <= 0:
+        return None
+    list_status = _mapping(raw.get("list_status") or node.get("my_list_status"))
+    picture = _mapping(node.get("main_picture"))
+    alternative = _mapping(node.get("alternative_titles"))
+    broadcast = _mapping(node.get("broadcast"))
+    season = _mapping(node.get("start_season"))
+    duration = _float(node.get("average_episode_duration"))
+    season_text = None
+    if season.get("season") and season.get("year"):
+        season_text = f"{season['season']} {season['year']}"
+    return AnimeEntry(
+        id=anime_id,
+        title=str(node.get("title") or f"#{anime_id}"),
+        title_en=_text(alternative.get("en")),
+        picture=_text(picture.get("medium")) or _text(picture.get("large")),
+        picture_large=_text(picture.get("large")) or _text(picture.get("medium")),
+        media_type=_text(node.get("media_type")),
+        airing_status=_text(node.get("status")),
+        num_episodes=_int(node.get("num_episodes")),
+        episode_minutes=round(duration / 60) if duration and duration > 0 else None,
+        broadcast_day=_text(broadcast.get("day_of_the_week")),
+        broadcast_time=_text(broadcast.get("start_time")),
+        mean=_float(node.get("mean")),
+        season=season_text,
+        on_list=bool(list_status),
+        list_status=_text(list_status.get("status")) or PLAN_TO_WATCH,
+        score=_int(list_status.get("score")),
+        episodes_watched=_int(list_status.get("num_episodes_watched")),
+        is_rewatching=list_status.get("is_rewatching") is True,
+        times_rewatched=_int(list_status.get("num_times_rewatched")),
+        updated_at=parse_datetime(list_status.get("updated_at")),
+        start_date=_text(list_status.get("start_date")),
+        finish_date=_text(list_status.get("finish_date")),
+    )
+
+
+def apply_list_status(entry: AnimeEntry, raw: Mapping[str, Any]) -> None:
+    """Update an entry in place with the list status MyAnimeList returned after a change."""
+    entry.on_list = True
+    if _text(raw.get("status")):
+        entry.list_status = raw["status"]
+    if "score" in raw:
+        entry.score = _int(raw.get("score"))
+    if "num_episodes_watched" in raw:
+        entry.episodes_watched = _int(raw.get("num_episodes_watched"))
+    if "is_rewatching" in raw:
+        entry.is_rewatching = raw.get("is_rewatching") is True
+    if "num_times_rewatched" in raw:
+        entry.times_rewatched = _int(raw.get("num_times_rewatched"))
+    updated = parse_datetime(raw.get("updated_at"))
+    if updated is not None:
+        entry.updated_at = updated
+    if _text(raw.get("start_date")):
+        entry.start_date = raw["start_date"]
+    if _text(raw.get("finish_date")):
+        entry.finish_date = raw["finish_date"]
+
+
+def parse_anilist_media(raw: Mapping[str, Any]) -> tuple[int, Schedule] | None:
+    """Parse one Media object from the AniList GraphQL API, keyed by its MyAnimeList id."""
+    mal_id = raw.get("idMal")
+    if not isinstance(mal_id, int) or isinstance(mal_id, bool):
+        return None
+    next_raw = _mapping(raw.get("nextAiringEpisode"))
+    nodes = list(_mapping(raw.get("airingSchedule")).get("nodes") or [])
+    if next_raw:
+        nodes.append(next_raw)
+    found: dict[tuple[str, int], Airing] = {}
+    for node in nodes:
+        if not isinstance(node, Mapping):
+            continue
+        timestamp = node.get("airingAt")
+        if not isinstance(timestamp, int) or isinstance(timestamp, bool):
+            continue
+        episode = node.get("episode")
+        number = episode if isinstance(episode, int) and not isinstance(episode, bool) else None
+        key = ("episode", number) if number is not None else ("time", timestamp)
+        found[key] = Airing(datetime.fromtimestamp(timestamp, tz=UTC), number)
+    airings = tuple(sorted(found.values(), key=lambda airing: airing.airing_at))
+
+    total = _int(raw.get("episodes")) or None
+    aired: int | None = None
+    next_episode = next_raw.get("episode")
+    if isinstance(next_episode, int) and not isinstance(next_episode, bool):
+        aired = max(0, next_episode - 1)
+    elif raw.get("status") == "FINISHED" and total:
+        aired = total
+    elif raw.get("status") == "NOT_YET_RELEASED":
+        aired = 0
+
+    streaming: list[tuple[str, str]] = []
+    for link in raw.get("externalLinks") or []:
+        if not isinstance(link, Mapping) or link.get("type") != "STREAMING" or link.get("isDisabled"):
+            continue
+        site, url = link.get("site"), link.get("url")
+        if not isinstance(site, str) or not isinstance(url, str) or not url.startswith("https://"):
+            continue
+        if all(site != known for known, _ in streaming):
+            streaming.append((site, url))
+    return mal_id, Schedule(
+        airings=airings,
+        aired_episodes=aired,
+        total_episodes=total,
+        streaming=tuple(streaming),
+    )
+
+
+def broadcast_times(day: str | None, start_time: str | None, start: datetime, end: datetime) -> list[datetime]:
+    """Moments (UTC) of a weekly MyAnimeList broadcast slot between start and end."""
+    weekday = WEEKDAYS.get((day or "").lower())
+    if weekday is None or not start_time:
+        return []
+    try:
+        hour_text, minute_text = start_time.split(":")[:2]
+        hour, minute = int(hour_text), int(minute_text)
+    except ValueError:
+        return []
+    if hour < 0 or not 0 <= minute < 60:
+        return []
+    extra_days, hour = divmod(hour, 24)  # a slot written as 25:30 is 01:30 the next day
+    local_start = start.astimezone(JST)
+    first_day = local_start + timedelta(days=(weekday - local_start.weekday()) % 7)
+    moment = first_day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    moment += timedelta(days=extra_days)
+    while moment - timedelta(days=7) >= local_start:
+        moment -= timedelta(days=7)
+    while moment < local_start:
+        moment += timedelta(days=7)
+    local_end = end.astimezone(JST)
+    result: list[datetime] = []
+    while moment <= local_end:
+        result.append(moment.astimezone(UTC))
+        moment += timedelta(days=7)
+    return result
+
+
+def _aired_from_schedule(schedule: Schedule, now: datetime) -> int | None:
+    """Episodes aired by now, judged by the first numbered broadcast still to come."""
+    numbered = [airing for airing in schedule.airings if airing.episode is not None]
+    for airing in numbered:
+        if airing.airing_at > now and airing.episode is not None:
+            return max(0, airing.episode - 1)
+    if numbered:
+        return max(airing.episode or 0 for airing in numbered)
+    return schedule.aired_episodes
+
+
+def apply_schedules(entries: Iterable[AnimeEntry], schedules: Mapping[int, Schedule], now: datetime) -> None:
+    """Fill schedule, aired episodes and streaming links of each entry.
+
+    Only entries that wants_anilist() selects get a schedule. AniList data wins. Without it
+    a currently airing anime gets its weekly MyAnimeList slot (without episode numbers),
+    and a finished one counts all its episodes as aired. A broadcast stays in the schedule
+    until it has ended.
+    """
+    for entry in entries:
+        entry.schedule = ()
+        entry.schedule_source = None
+        entry.aired_episodes = None
+        entry.anilist_episodes = None
+        entry.streaming = ()
+        duration = timedelta(minutes=entry.minutes)
+        wanted = wants_anilist(entry)
+        schedule = schedules.get(entry.id) if wanted else None
+        if schedule is not None:
+            entry.anilist_episodes = schedule.total_episodes
+            entry.streaming = schedule.streaming
+            entry.schedule = tuple(airing for airing in schedule.airings if airing.airing_at + duration > now)
+            entry.schedule_source = SOURCE_ANILIST if entry.schedule else None
+            entry.aired_episodes = _aired_from_schedule(schedule, now)
+        elif wanted and entry.airing_status == CURRENTLY_AIRING:
+            moments = broadcast_times(entry.broadcast_day, entry.broadcast_time, now - duration, now + BROADCAST_HORIZON)
+            entry.schedule = tuple(Airing(moment) for moment in moments)
+            entry.schedule_source = SOURCE_BROADCAST if entry.schedule else None
+        if entry.aired_episodes is None:
+            if entry.airing_status == FINISHED_AIRING and entry.total_episodes:
+                entry.aired_episodes = entry.total_episodes
+            elif entry.airing_status == NOT_YET_AIRED:
+                entry.aired_episodes = 0
+
+
+def wants_anilist(entry: AnimeEntry) -> bool:
+    """Whether AniList data (schedule, streaming links) is useful for this entry."""
+    if entry.in_watching:
+        return True
+    return entry.list_status == PLAN_TO_WATCH and entry.airing_status in (CURRENTLY_AIRING, NOT_YET_AIRED)
+
+
+def shows_in_upcoming(entry: AnimeEntry, airing: Airing) -> bool:
+    """Every episode of what you watch, and only the premiere of what you plan to watch."""
+    if entry.in_watching:
+        return True
+    return entry.list_status == PLAN_TO_WATCH and airing.episode == 1
+
+
+def upcoming_airings(entries: Iterable[AnimeEntry], start: datetime, end: datetime) -> list[tuple[AnimeEntry, Airing]]:
+    """Broadcasts that are on between start and end, in time order."""
+    found: list[tuple[AnimeEntry, Airing]] = []
+    for entry in entries:
+        duration = timedelta(minutes=entry.minutes)
+        for airing in entry.schedule:
+            if airing.airing_at + duration <= start or airing.airing_at > end:
+                continue
+            if shows_in_upcoming(entry, airing):
+                found.append((entry, airing))
+    found.sort(key=lambda item: (item[1].airing_at, item[0].title.lower()))
+    return found
+
+
+def watching_sorted(entries: Iterable[AnimeEntry]) -> list[AnimeEntry]:
+    """What you are watching: with episodes to catch up first, then the most recently updated."""
+    watching = [entry for entry in entries if entry.in_watching]
+    return sorted(
+        watching,
+        key=lambda entry: (
+            0 if (entry.behind or 0) > 0 else 1,
+            -(entry.updated_at.timestamp() if entry.updated_at else 0.0),
+            entry.title.lower(),
+        ),
+    )
+
+
+def status_counts(entries: Iterable[AnimeEntry]) -> dict[str, int]:
+    """Number of entries per list status. Watching includes rewatches, as on MyAnimeList."""
+    counts = dict.fromkeys(LIST_STATUSES, 0)
+    total = 0
+    for entry in entries:
+        total += 1
+        if entry.list_status in counts:
+            counts[entry.list_status] += 1
+        if entry.list_status == COMPLETED and entry.is_rewatching:
+            counts[WATCHING] += 1
+    counts["total"] = total
+    return counts
+
+
+def _episodes_seen(entry: AnimeEntry) -> int:
+    return entry.episodes_watched + entry.times_rewatched * entry.num_episodes
+
+
+def days_watched(user: UserInfo, entries: Iterable[AnimeEntry]) -> float:
+    """Days spent watching, as on the profile; computed from the list if MyAnimeList omits it."""
+    for key in ("num_days_watched", "num_days"):
+        if key in user.statistics:
+            return round(user.statistics[key], 2)
+    minutes = sum(_episodes_seen(entry) * entry.minutes for entry in entries)
+    return round(minutes / 1440, 2)
+
+
+def episodes_watched(user: UserInfo, entries: Iterable[AnimeEntry]) -> int:
+    """Episodes watched, as on the profile; computed from the list if MyAnimeList omits it."""
+    if "num_episodes" in user.statistics:
+        return int(user.statistics["num_episodes"])
+    return sum(_episodes_seen(entry) for entry in entries)
+
+
+def mean_score(user: UserInfo, entries: Iterable[AnimeEntry]) -> float | None:
+    """Mean of the scores given, as on the profile; computed from the list if MyAnimeList omits it."""
+    if "mean_score" in user.statistics:
+        return round(user.statistics["mean_score"], 2)
+    scores = [entry.score for entry in entries if entry.score > 0]
+    return round(sum(scores) / len(scores), 2) if scores else None
+
+
+def card_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
+    """Compact description of an entry for sensor attributes and the dashboard card."""
+    next_airing = entry.next_airing
+    return {
+        "id": entry.id,
+        "title": entry.display_title(prefer_english),
+        "picture": entry.picture,
+        "url": entry.url,
+        "status": entry.list_status,
+        "rewatching": entry.is_rewatching,
+        "airing": entry.airing_status,
+        "media_type": entry.media_type,
+        "watched": entry.episodes_watched,
+        "total": entry.total_episodes,
+        "aired": entry.aired_episodes,
+        "behind": entry.behind,
+        "score": entry.score or None,
+        "next_episode": next_airing.episode if next_airing else None,
+        "next_airing": next_airing.airing_at.isoformat() if next_airing else None,
+        "streaming": [{"site": site, "url": url} for site, url in entry.streaming[:2]],
+        "updated_at": entry.updated_at.isoformat() if entry.updated_at else None,
+    }
+
+
+def upcoming_item(entry: AnimeEntry, airing: Airing, prefer_english: bool) -> dict[str, Any]:
+    """Compact description of one broadcast for sensor attributes and the dashboard card."""
+    return {
+        "id": entry.id,
+        "title": entry.display_title(prefer_english),
+        "episode": airing.episode,
+        "airing_at": airing.airing_at.isoformat(),
+        "minutes": entry.minutes,
+        "picture": entry.picture,
+        "url": entry.url,
+        "status": entry.list_status,
+        "premiere": airing.episode == 1,
+    }
+
+
+def progress_update(entry: AnimeEntry, count: int, today: str) -> dict[str, Any]:
+    """The list-status fields to send to MyAnimeList after watching count more episodes.
+
+    Planned, paused or dropped anime move to watching. Reaching the last episode (as
+    MyAnimeList counts them) marks the anime as completed, or ends a rewatch. Start and
+    finish dates are filled in when empty. A negative count takes episodes back; a
+    completed anime then moves back to watching.
+    """
+    total = entry.num_episodes or None
+    watched = max(0, entry.episodes_watched + count)
+    if total:
+        watched = min(watched, total)
+    update: dict[str, Any] = {"num_watched_episodes": watched}
+    if total and watched >= total and count > 0:
+        if entry.is_rewatching:
+            update["is_rewatching"] = False
+            update["num_times_rewatched"] = entry.times_rewatched + 1
+        if entry.list_status != COMPLETED or entry.is_rewatching:
+            update["status"] = COMPLETED
+        if not entry.finish_date:
+            update["finish_date"] = today
+    elif entry.list_status != WATCHING and not (entry.list_status == COMPLETED and entry.is_rewatching):
+        if count > 0 or entry.list_status == COMPLETED:
+            update["status"] = WATCHING
+    if update.get("status") in (WATCHING, COMPLETED) and not entry.start_date:
+        update["start_date"] = today
+    return update

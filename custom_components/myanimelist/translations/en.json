@@ -1,0 +1,196 @@
+{
+  "application_credentials": {
+    "description": "MyAnimeList needs an API client of your own. Create one at [MyAnimeList API]({apiconfig_url}) with **Create ID**: choose App Type **web** and fill in `{redirect_url}` as App Redirect URL. Then enter its Client ID and Client Secret here."
+  },
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Choose the API client"
+      },
+      "reauth_confirm": {
+        "title": "Log in to MyAnimeList again",
+        "description": "The MyAnimeList login has expired or was revoked. Log in again to continue."
+      }
+    },
+    "abort": {
+      "already_configured": "This MyAnimeList account is already set up.",
+      "authorize_url_timeout": "Creating the login link took too long.",
+      "cannot_connect": "Could not reach MyAnimeList after logging in. Try again later.",
+      "missing_configuration": "The MyAnimeList integration is not configured.",
+      "missing_credentials": "Add the Client ID and Client Secret of your MyAnimeList API client first.",
+      "no_url_available": "No URL available. Check the network (URL) settings of Home Assistant.",
+      "oauth_error": "MyAnimeList sent invalid token data.",
+      "oauth_failed": "Error while getting the access token from MyAnimeList.",
+      "oauth_implementation_unavailable": "The application credentials are not available.",
+      "oauth_timeout": "Getting the access token from MyAnimeList took too long.",
+      "oauth_unauthorized": "MyAnimeList refused the login. Check the Client ID, the Client Secret and the App Redirect URL.",
+      "reauth_successful": "Logged in again.",
+      "user_rejected_authorize": "Linking the account was refused: {error}",
+      "wrong_account": "You logged in with a different MyAnimeList account. Log in with the account that was set up."
+    },
+    "create_entry": {
+      "default": "Logged in to MyAnimeList."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MyAnimeList options",
+        "data": {
+          "scan_interval": "Update interval",
+          "english_titles": "English titles",
+          "use_anilist": "Broadcast times from AniList"
+        },
+        "data_description": {
+          "scan_interval": "How often your list is fetched from MyAnimeList.",
+          "english_titles": "Show the English title where MyAnimeList has one, instead of the main title.",
+          "use_anilist": "AniList knows the exact time and number of upcoming episodes, and where they stream. Only the MyAnimeList IDs of anime you watch or plan to watch are sent, without your user name. When off, the weekly broadcast slot from MyAnimeList is used."
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "broadcasts": {
+        "name": "Broadcasts"
+      }
+    },
+    "event": {
+      "new_episode": {
+        "name": "New episode",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_episode": "New episode"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "watching": {
+        "name": "Watching"
+      },
+      "episodes_behind": {
+        "name": "Episodes to watch"
+      },
+      "next_episode": {
+        "name": "Next episode"
+      },
+      "completed": {
+        "name": "Completed"
+      },
+      "plan_to_watch": {
+        "name": "Plan to watch"
+      },
+      "on_hold": {
+        "name": "On hold"
+      },
+      "dropped": {
+        "name": "Dropped"
+      },
+      "total_entries": {
+        "name": "Entries on list"
+      },
+      "days_watched": {
+        "name": "Days watched"
+      },
+      "episodes_watched": {
+        "name": "Episodes watched"
+      },
+      "mean_score": {
+        "name": "Mean score"
+      }
+    }
+  },
+  "selector": {
+    "list_status": {
+      "options": {
+        "watching": "Watching",
+        "completed": "Completed",
+        "on_hold": "On hold",
+        "dropped": "Dropped",
+        "plan_to_watch": "Plan to watch"
+      }
+    }
+  },
+  "services": {
+    "add_episode": {
+      "name": "Mark episode as watched",
+      "description": "Adds watched episodes to an anime on MyAnimeList. A planned, paused or dropped anime moves to Watching; after the last episode it is marked as completed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "anime_id": {
+          "name": "Anime ID",
+          "description": "The number in the anime's address on MyAnimeList, as in myanimelist.net/anime/52991."
+        },
+        "count": {
+          "name": "Count",
+          "description": "Number of episodes to add. A negative number takes episodes back."
+        }
+      }
+    },
+    "set_list_status": {
+      "name": "Set list status",
+      "description": "Changes the status, the number of watched episodes, the score or the rewatching flag of an anime on MyAnimeList.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "anime_id": {
+          "name": "Anime ID",
+          "description": "The number in the anime's address on MyAnimeList, as in myanimelist.net/anime/52991."
+        },
+        "status": {
+          "name": "Status",
+          "description": "The new status on your list."
+        },
+        "episodes": {
+          "name": "Episodes watched",
+          "description": "The number of watched episodes."
+        },
+        "score": {
+          "name": "Score",
+          "description": "Your score from 1 to 10; 0 removes the score."
+        },
+        "is_rewatching": {
+          "name": "Rewatching",
+          "description": "Whether you are watching it again."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The MyAnimeList login is no longer valid. Log in again."
+    },
+    "update_failed": {
+      "message": "Could not fetch your list from MyAnimeList: {error}"
+    },
+    "request_failed": {
+      "message": "MyAnimeList did not accept the change: {error}"
+    },
+    "anime_not_found": {
+      "message": "MyAnimeList has no anime with ID {anime_id}."
+    },
+    "entry_not_found": {
+      "message": "There is no MyAnimeList account with that ID."
+    },
+    "entry_not_loaded": {
+      "message": "The MyAnimeList account is not loaded."
+    },
+    "entry_ambiguous": {
+      "message": "There is more than one MyAnimeList account. Choose one under Account."
+    },
+    "count_zero": {
+      "message": "Count cannot be 0."
+    },
+    "nothing_to_change": {
+      "message": "Give at least one of status, episodes watched, score or rewatching."
+    }
+  }
+}
