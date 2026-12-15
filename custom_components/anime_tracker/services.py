@@ -1,4 +1,4 @@
-"""Actions of the Anime Tracker integration: mark episodes and chapters as done and change list status."""
+"""Actions of the Anime Tracker integration: mark episodes and chapters as done, change list status, read the list."""
 
 from __future__ import annotations
 
@@ -21,12 +21,16 @@ from .const import (
     ATTR_IS_REREADING,
     ATTR_IS_REWATCHING,
     ATTR_MANGA_ID,
+    ATTR_MEDIA,
     ATTR_SCORE,
     ATTR_STATUS,
     ATTR_VOLUMES,
     DOMAIN,
+    MEDIA_ANIME,
+    MEDIA_MANGA,
     SERVICE_ADD_CHAPTER,
     SERVICE_ADD_EPISODE,
+    SERVICE_GET_LIST,
     SERVICE_SET_LIST_STATUS,
     SERVICE_SET_MANGA_LIST_STATUS,
 )
@@ -39,7 +43,10 @@ from .models import (
     WATCHING,
     AnimeEntry,
     MangaEntry,
+    by_status,
+    card_item,
     chapter_update,
+    manga_card_item,
     progress_update,
 )
 
@@ -75,6 +82,15 @@ SET_MANGA_LIST_STATUS_SCHEMA = vol.Schema(
         vol.Optional(ATTR_VOLUMES): vol.All(vol.Coerce(int), vol.Range(min=0, max=10000)),
         vol.Optional(ATTR_SCORE): vol.All(vol.Coerce(int), vol.Range(min=0, max=10)),
         vol.Optional(ATTR_IS_REREADING): cv.boolean,
+    }
+)
+
+
+GET_LIST_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_MEDIA, default=MEDIA_ANIME): vol.In((MEDIA_ANIME, MEDIA_MANGA)),
+        vol.Required(ATTR_STATUS): vol.In(tuple(dict.fromkeys((*LIST_STATUSES, *MANGA_STATUSES)))),
     }
 )
 
@@ -219,6 +235,39 @@ async def _async_set_manga_list_status(call: ServiceCall) -> ServiceResponse:
     return _manga_response(entry) if call.return_response else None
 
 
+async def _async_get_list(call: ServiceCall) -> ServiceResponse:
+    """The anime or manga under one status of the list, the most recently updated first, with the count per status."""
+    data = call.data
+    coordinator = _coordinator(call.hass, data.get(ATTR_CONFIG_ENTRY_ID))
+    status: str = data[ATTR_STATUS]
+    english = coordinator.prefer_english
+    if data[ATTR_MEDIA] == MEDIA_MANGA:
+        if status not in MANGA_STATUSES:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="status_not_for_manga",
+                translation_placeholders={"status": status},
+            )
+        if not coordinator.manga_enabled:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="manga_off")
+        # Empty while the manga list could not be fetched; the next update fills it in.
+        manga = coordinator.data.manga if coordinator.data is not None else None
+        books = list((manga or {}).values())
+        items = [manga_card_item(entry, english) for entry in by_status(books, status)]
+        counts = {key: len(by_status(books, key)) for key in MANGA_STATUSES}
+    else:
+        if status not in LIST_STATUSES:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="status_not_for_anime",
+                translation_placeholders={"status": status},
+            )
+        shows = list(coordinator.data.entries.values()) if coordinator.data is not None else []
+        items = [card_item(entry, english) for entry in by_status(shows, status)]
+        counts = {key: len(by_status(shows, key)) for key in LIST_STATUSES}
+    return {"media": data[ATTR_MEDIA], "status": status, "counts": counts, "items": items}
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
@@ -249,4 +298,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         _async_set_manga_list_status,
         schema=SET_MANGA_LIST_STATUS_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_LIST,
+        _async_get_list,
+        schema=GET_LIST_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )

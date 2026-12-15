@@ -143,6 +143,23 @@
         "dropped": "Dropped",
         "plan_to_read": "Plan to read"
       }
+    },
+    "media": {
+      "options": {
+        "anime": "Anime",
+        "manga": "Manga"
+      }
+    },
+    "any_list_status": {
+      "options": {
+        "watching": "Watching",
+        "reading": "Reading",
+        "completed": "Completed",
+        "on_hold": "On hold",
+        "dropped": "Dropped",
+        "plan_to_watch": "Plan to watch",
+        "plan_to_read": "Plan to read"
+      }
     }
   },
   "services": {
@@ -245,6 +262,24 @@
           "description": "Whether you are reading it again."
         }
       }
+    },
+    "get_list": {
+      "name": "Get list",
+      "description": "Gives the anime or manga under one status of your list, the most recently updated first, with the number under each status. For scripts and the dashboard card.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "media": {
+          "name": "Anime or manga",
+          "description": "Which list to read. Manga only works when manga is switched on in the options."
+        },
+        "status": {
+          "name": "Status",
+          "description": "The part of the list to give. Reading and Plan to read are for manga, Watching and Plan to watch for anime."
+        }
+      }
     }
   },
   "exceptions": {
@@ -280,6 +315,15 @@
     },
     "nothing_to_change_manga": {
       "message": "Give at least one of status, chapters, volumes, score or rereading."
+    },
+    "status_not_for_manga": {
+      "message": "{status} is not a status for manga. Use reading, completed, on_hold, dropped or plan_to_read."
+    },
+    "status_not_for_anime": {
+      "message": "{status} is not a status for anime. Use watching, completed, on_hold, dropped or plan_to_watch."
+    },
+    "manga_off": {
+      "message": "Manga is switched off in the options of Anime Tracker."
     }
   }
 }

@@ -143,6 +143,23 @@
         "dropped": "Gestopt",
         "plan_to_read": "Wil ik lezen"
       }
+    },
+    "media": {
+      "options": {
+        "anime": "Anime",
+        "manga": "Manga"
+      }
+    },
+    "any_list_status": {
+      "options": {
+        "watching": "Aan het kijken",
+        "reading": "Aan het lezen",
+        "completed": "Voltooid",
+        "on_hold": "Gepauzeerd",
+        "dropped": "Gestopt",
+        "plan_to_watch": "Wil ik zien",
+        "plan_to_read": "Wil ik lezen"
+      }
     }
   },
   "services": {
@@ -245,6 +262,24 @@
           "description": "Of je hem opnieuw leest."
         }
       }
+    },
+    "get_list": {
+      "name": "Lijst ophalen",
+      "description": "Geeft de anime of manga onder één status van je lijst, de laatst gewijzigde eerst, met het aantal per status. Voor scripts en de dashboardkaart.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "media": {
+          "name": "Anime of manga",
+          "description": "Welke lijst. Manga werkt alleen als manga aan staat in de opties."
+        },
+        "status": {
+          "name": "Status",
+          "description": "Welk deel van de lijst. Aan het lezen en Wil ik lezen zijn voor manga, Aan het kijken en Wil ik zien voor anime."
+        }
+      }
     }
   },
   "exceptions": {
@@ -280,6 +315,15 @@
     },
     "nothing_to_change_manga": {
       "message": "Geef minstens één van status, hoofdstukken, delen, score of opnieuw lezen."
+    },
+    "status_not_for_manga": {
+      "message": "{status} is geen status voor manga. Kies reading, completed, on_hold, dropped of plan_to_read."
+    },
+    "status_not_for_anime": {
+      "message": "{status} is geen status voor anime. Kies watching, completed, on_hold, dropped of plan_to_watch."
+    },
+    "manga_off": {
+      "message": "Manga staat uit in de opties van Anime Tracker."
     }
   }
 }

@@ -458,6 +458,26 @@ def watching_sorted(entries: Iterable[AnimeEntry]) -> list[AnimeEntry]:
     )
 
 
+def by_status[T: (AnimeEntry, MangaEntry)](entries: Iterable[T], status: str) -> list[T]:
+    """The entries MyAnimeList shows under a status, the most recently updated first.
+
+    As on MyAnimeList, a rewatch or reread shows under Watching or Reading, not under Completed.
+    """
+
+    def again(entry: AnimeEntry | MangaEntry) -> bool:
+        return entry.is_rewatching if isinstance(entry, AnimeEntry) else entry.is_rereading
+
+    def shown(entry: AnimeEntry | MangaEntry) -> bool:
+        if entry.list_status == COMPLETED and again(entry):
+            return status in (WATCHING, READING)
+        return entry.list_status == status
+
+    return sorted(
+        (entry for entry in entries if shown(entry)),
+        key=lambda entry: (-(entry.updated_at.timestamp() if entry.updated_at else 0.0), entry.title.lower()),
+    )
+
+
 def status_counts(entries: Iterable[AnimeEntry]) -> dict[str, int]:
     """Number of entries per list status. Watching includes rewatches, as on MyAnimeList."""
     counts = dict.fromkeys(LIST_STATUSES, 0)
@@ -786,6 +806,8 @@ def season_items(
                 "mean": entry.mean,
                 "airing": entry.airing_status,
                 "status": mine.list_status if mine else None,
+                "watched": mine.episodes_watched if mine else None,
+                "rewatching": mine.is_rewatching if mine else False,
             }
         )
     return items

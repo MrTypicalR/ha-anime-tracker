@@ -475,7 +475,34 @@ class SeasonTests(unittest.TestCase):
         self.assertEqual(items[1]["status"], "plan_to_watch")
         self.assertIsNone(items[0]["status"])
         self.assertEqual(items[0]["mean"], 8.5)
+        self.assertEqual(items[1]["watched"], 0)
+        self.assertIsNone(items[0]["watched"])
         self.assertEqual(len(m.season_items(season, {}, 2027, "winter", False, limit=10)), 3)
+
+
+class ByStatusTests(unittest.TestCase):
+    def test_anime(self):
+        old = entry(id=1, title="Old", list_status="plan_to_watch", updated_at=NOW - timedelta(days=9))
+        new = entry(id=2, title="New", list_status="plan_to_watch", updated_at=NOW)
+        never = entry(id=3, title="Never updated", list_status="plan_to_watch")
+        done = entry(id=4, title="Done", list_status="completed", updated_at=NOW)
+        rewatch = entry(id=5, title="Again", list_status="completed", is_rewatching=True, updated_at=NOW)
+        dropped = entry(id=6, title="Dropped", list_status="dropped")
+        items = [old, new, never, done, rewatch, dropped]
+        self.assertEqual([e.id for e in m.by_status(items, "plan_to_watch")], [2, 1, 3])
+        self.assertEqual([e.id for e in m.by_status(items, "completed")], [4])
+        self.assertEqual([e.id for e in m.by_status(items, "watching")], [5])
+        self.assertEqual([e.id for e in m.by_status(items, "dropped")], [6])
+        self.assertEqual(m.by_status(items, "on_hold"), [])
+
+    def test_manga(self):
+        reread = m.MangaEntry(id=1, title="Again", list_status="completed", is_rereading=True)
+        done = m.MangaEntry(id=2, title="Done", list_status="completed")
+        planned = m.MangaEntry(id=3, title="Planned", list_status="plan_to_read")
+        items = [reread, done, planned]
+        self.assertEqual([e.id for e in m.by_status(items, "reading")], [1])
+        self.assertEqual([e.id for e in m.by_status(items, "completed")], [2])
+        self.assertEqual([e.id for e in m.by_status(items, "plan_to_read")], [3])
 
 
 if __name__ == "__main__":

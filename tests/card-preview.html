@@ -104,14 +104,36 @@
     { id: 61005, title: 'Nog een serie', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/61005', media_type: 'tv', episodes: 13, mean: 7.12, airing: 'currently_airing', status: null },
   ];
 
+  const others = [
+    { id: 37521, title: 'Vinland Saga', status: 'plan_to_watch', watched: 0, total: 24, media_type: 'tv', score: null },
+    { id: 40748, title: 'Jujutsu Kaisen', status: 'plan_to_watch', watched: 0, total: 24, media_type: 'tv', score: null },
+    { id: 199, title: 'Sen to Chihiro no Kamikakushi', status: 'plan_to_watch', watched: 0, total: 1, media_type: 'movie', score: null },
+    { id: 5114, title: 'Fullmetal Alchemist: Brotherhood', status: 'completed', watched: 64, total: 64, media_type: 'tv', score: 10 },
+    { id: 9253, title: 'Steins;Gate', status: 'completed', watched: 24, total: 24, media_type: 'tv', score: 9 },
+    { id: 11061, title: 'Hunter x Hunter (2011)', status: 'on_hold', watched: 58, total: 148, media_type: 'tv', score: null },
+    { id: 31964, title: 'Boku no Hero Academia', status: 'dropped', watched: 5, total: 13, media_type: 'tv', score: 6 },
+  ].map((a) => ({ ...a, url: `https://myanimelist.net/anime/${a.id}`, picture: null, rewatching: false, airing: 'finished_airing' }));
+  for (let i = 0; i < 14; i++) others.push({ id: 80000 + i, title: `Geplande serie ${i + 1}`, status: 'plan_to_watch', watched: 0, total: 12,
+    media_type: 'tv', score: null, url: `https://myanimelist.net/anime/${80000 + i}`, picture: null, rewatching: false, airing: 'finished_airing' });
+  const moreManga = [
+    { id: 1706, title: 'JoJo no Kimyou na Bouken Part 7: Steel Ball Run', status: 'plan_to_read', chapters: 0, total_chapters: 96, volumes: 0, total_volumes: 24, score: null },
+    { id: 656, title: 'Vagabond', status: 'on_hold', chapters: 120, total_chapters: 327, volumes: 13, total_volumes: 37, score: 9 },
+  ].map((m) => ({ ...m, url: `https://myanimelist.net/manga/${m.id}`, picture: null, rereading: false, media_type: 'manga', publishing: 'finished' }));
+  const allAnime = () => [...watching, ...others];
+  const allManga = () => [...manga, ...moreManga];
+  const shownUnder = (e, s) => (e.status === 'completed' && (e.rewatching || e.rereading) ? s === 'watching' || s === 'reading' : e.status === s);
+
   const entities = {};
   const states = {};
   function add(key, entity_id, state, attributes = {}) {
     entities[entity_id] = { entity_id, platform: 'anime_tracker', translation_key: key, device_id: 'mal' };
-    states[entity_id] = { entity_id, state: String(state), attributes, last_updated: new Date().toISOString() + Math.random() };
+    const old = states[entity_id];
+    const same = old && old.state === String(state) && JSON.stringify(old.attributes) === JSON.stringify(attributes);
+    states[entity_id] = { entity_id, state: String(state), attributes, last_updated: same ? old.last_updated : new Date().toISOString() + Math.random() };
   }
   function build() {
-    const items = empty ? [] : watching;
+    const items = empty ? [] : allAnime().filter((e) => shownUnder(e, 'watching'));
+    const count = (s) => allAnime().filter((e) => shownUnder(e, s)).length;
     add('watching', 'sensor.anime_tracker_aan_het_kijken', items.length, {
       items, user: 'voorbeeld', profile_url: 'https://myanimelist.net/profile/voorbeeld', config_entry_id: 'abc' });
     add('next_episode', 'sensor.anime_tracker_volgende_aflevering', empty ? 'unknown' : upcoming[0].airing_at, { upcoming: empty ? [] : upcoming });
@@ -119,9 +141,13 @@
     add('days_watched', 'sensor.anime_tracker_dagen_gekeken', 41.73);
     add('episodes_watched', 'sensor.anime_tracker_afleveringen_gekeken', 2511);
     add('mean_score', 'sensor.anime_tracker_gemiddelde_score', 7.84);
-    add('completed', 'sensor.anime_tracker_voltooid', 96);
-    add('plan_to_watch', 'sensor.anime_tracker_wil_ik_zien', 31);
-    add('reading', 'sensor.anime_tracker_aan_het_lezen', empty ? 0 : manga.length, { items: empty ? [] : manga, config_entry_id: 'abc' });
+    add('completed', 'sensor.anime_tracker_voltooid', count('completed'));
+    add('plan_to_watch', 'sensor.anime_tracker_wil_ik_zien', count('plan_to_watch'));
+    add('on_hold', 'sensor.anime_tracker_on_hold', count('on_hold'));
+    add('dropped', 'sensor.anime_tracker_dropped', count('dropped'));
+    const reading = empty ? [] : allManga().filter((e) => shownUnder(e, 'reading'));
+    add('reading', 'sensor.anime_tracker_aan_het_lezen', reading.length, { items: reading, config_entry_id: 'abc' });
+    add('plan_to_read', 'sensor.anime_tracker_plan_to_read', allManga().filter((e) => shownUnder(e, 'plan_to_read')).length);
     add('season', 'sensor.anime_tracker_dit_seizoen', 'winter 2027', {
       season: 'winter', year: 2027, url: 'https://myanimelist.net/anime/season/2027/winter', items: empty ? [] : season, config_entry_id: 'abc' });
   }
@@ -132,36 +158,53 @@
       language,
       config: { time_zone: 'Europe/Amsterdam' },
       entities, states,
-      async callService(domain, service, data) {
+      async callService(domain, service, data, target, notify, returnResponse) {
         console.log('callService', domain, service, JSON.stringify(data));
-        await new Promise((r) => setTimeout(r, 700));
+        await new Promise((r) => setTimeout(r, 500));
+        if (service === 'get_list') {
+          const pool = data.media === 'manga' ? allManga() : allAnime();
+          const statuses = data.media === 'manga'
+            ? ['reading', 'completed', 'on_hold', 'dropped', 'plan_to_read'] : ['watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch'];
+          return { context: {}, response: { media: data.media, status: data.status,
+            counts: Object.fromEntries(statuses.map((s) => [s, pool.filter((e) => shownUnder(e, s)).length])),
+            items: pool.filter((e) => shownUnder(e, data.status)) } };
+        }
         if (service === 'add_chapter' || service === 'set_manga_list_status') {
-          const book = manga.find((m) => m.id === data.manga_id);
+          const book = allManga().find((m) => m.id === data.manga_id);
           if (service === 'add_chapter') {
             book.chapters += data.count;
             if (book.total_chapters && book.chapters >= book.total_chapters) { book.status = 'completed'; book.rereading = false; }
           } else {
-            book.chapters = data.chapters; book.volumes = data.volumes; book.status = data.status; book.rereading = data.is_rereading;
+            if (data.status) book.status = data.status;
+            if (data.chapters != null) book.chapters = data.chapters;
+            else if (data.status === 'completed' && book.total_chapters) book.chapters = book.total_chapters;
+            if (data.volumes != null) book.volumes = data.volumes;
+            if (data.is_rereading != null) book.rereading = data.is_rereading;
           }
           build();
           setTimeout(push, 0);
           return { context: {}, response: { manga_id: book.id, status: book.status, chapters: book.chapters } };
         }
-        if (service === 'set_list_status' && data.status === 'plan_to_watch' && !watching.find((w) => w.id === data.anime_id)) {
-          season.find((a) => a.id === data.anime_id).status = 'plan_to_watch';
-          build();
-          setTimeout(push, 0);
-          return { context: {} };
+        let item = allAnime().find((w) => w.id === data.anime_id);
+        const tile = season.find((a) => a.id === data.anime_id);
+        if (!item && tile) {
+          item = { id: tile.id, title: tile.title, picture: tile.picture, url: tile.url, status: 'plan_to_watch', rewatching: false,
+            airing: tile.airing, media_type: tile.media_type, watched: 0, total: tile.episodes, aired: null, behind: null, score: null, streaming: [] };
+          others.push(item);
         }
-        const item = watching.find((w) => w.id === data.anime_id);
         if (service === 'add_episode') {
           item.watched += data.count;
           item.behind = item.aired != null ? Math.max(0, item.aired - item.watched) : null;
           if (item.total && item.watched >= item.total) { item.status = 'completed'; item.rewatching = false; }
         } else {
-          item.watched = data.episodes; item.status = data.status; item.rewatching = data.is_rewatching;
+          if (data.status === 'completed' && item.airing === 'currently_airing') throw new Error('MyAnimeList refused: still airing');
+          if (data.status) item.status = data.status;
+          if (data.episodes != null) item.watched = data.episodes;
+          else if (data.status === 'completed' && item.total) item.watched = item.total;
+          if (data.is_rewatching != null) item.rewatching = data.is_rewatching;
           item.behind = item.aired != null ? Math.max(0, item.aired - item.watched) : null;
         }
+        if (tile) { tile.status = item.status; tile.watched = item.watched; tile.rewatching = item.rewatching; }
         build();
         setTimeout(push, 0);
         return { context: {}, response: { anime_id: item.id, status: item.status, episodes: item.watched } };

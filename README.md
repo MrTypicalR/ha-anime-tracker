@@ -20,10 +20,14 @@ and get a push message when a new episode is out.
   automation. Tapping it can open a dashboard page.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
-  `anime_tracker.add_chapter` (the same for manga chapters) and `anime_tracker.set_manga_list_status`.
+  `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status` and
+  `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status).
 - **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
   +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
-  watch) and statistics. It follows your theme and language (English and Dutch).
+  watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
+  Plan to watch), with undo. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
+  Completed, and the same for manga), the most recently changed first. It follows your theme and language
+  (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used.
@@ -70,6 +74,7 @@ show_stats: true
 show_watching: true
 show_upcoming: true
 show_reading: true    # hidden when you read nothing
+show_list: true       # My list
 show_season: true
 entry_id: ...         # only with more than one account
 ```
@@ -90,6 +95,19 @@ actions:
       message: >-
         Episode {{ trigger.to_state.attributes.episode }} of
         {{ trigger.to_state.attributes.title }} is out.
+```
+
+Read a part of your list in a script:
+
+```yaml
+actions:
+  - action: anime_tracker.get_list
+    data:
+      status: plan_to_watch   # or media: manga with status: plan_to_read
+    response_variable: planned
+  - action: notify.notify
+    data:
+      message: "{{ planned.counts.plan_to_watch }} anime on Plan to watch, latest: {{ planned['items'][0].title }}"
 ```
 
 ## Privacy

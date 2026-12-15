@@ -15,6 +15,7 @@ import pytest
 from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -156,6 +157,50 @@ async def test_set_manga_list_status_completed(hass: HomeAssistant, client) -> N
     fields = client["async_update_manga_list_status"].await_args.args[1]
     assert fields["status"] == "completed"
     assert fields["finish_date"] == dt_util.now().date().isoformat()
+
+
+async def test_get_list(hass: HomeAssistant, client) -> None:
+    """get_list gives one part of the list with the counts, for anime and manga."""
+    await setup_entry(hass)
+    response = await hass.services.async_call(
+        DOMAIN, "get_list", {"status": "plan_to_watch"}, blocking=True, return_response=True
+    )
+    assert response["media"] == "anime"
+    assert [item["id"] for item in response["items"]] == [20]
+    assert response["items"][0]["status"] == "plan_to_watch"
+    assert response["counts"] == {"watching": 1, "completed": 0, "on_hold": 0, "dropped": 0, "plan_to_watch": 1}
+    response = await hass.services.async_call(
+        DOMAIN, "get_list", {"media": "manga", "status": "plan_to_read"}, blocking=True, return_response=True
+    )
+    assert [item["id"] for item in response["items"]] == [3]
+    assert response["counts"]["reading"] == 1
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "get_list", {"media": "manga", "status": "watching"}, blocking=True, return_response=True
+        )
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "get_list", {"status": "plan_to_read"}, blocking=True, return_response=True
+        )
+
+
+async def test_get_list_without_manga(hass: HomeAssistant, client) -> None:
+    """With manga switched off, asking for manga is refused."""
+    await setup_entry(hass, manga=False)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "get_list", {"media": "manga", "status": "reading"}, blocking=True, return_response=True
+        )
+
+
+async def test_set_list_status_dropped(hass: HomeAssistant, client) -> None:
+    """Changing the status from the card moves the anime out of Watching right away."""
+    await setup_entry(hass)
+    client["async_update_list_status"].return_value = {"status": "dropped"}
+    await hass.services.async_call(DOMAIN, "set_list_status", {"anime_id": 10, "status": "dropped"}, blocking=True)
+    client["async_update_list_status"].assert_awaited_once_with(10, {"status": "dropped"})
+    assert hass.states.get("sensor.anime_tracker_watching").state == "0"
+    assert hass.states.get("sensor.anime_tracker_dropped").state == "1"
 
 
 async def test_new_episode_message(hass: HomeAssistant, client) -> None:

@@ -127,3 +127,32 @@ set_manga_list_status:
     is_rereading:
       selector:
         boolean:
+
+get_list:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    media:
+      default: anime
+      selector:
+        select:
+          translation_key: media
+          options:
+            - anime
+            - manga
+    status:
+      required: true
+      example: plan_to_watch
+      selector:
+        select:
+          translation_key: any_list_status
+          options:
+            - watching
+            - reading
+            - completed
+            - on_hold
+            - dropped
+            - plan_to_watch
+            - plan_to_read
