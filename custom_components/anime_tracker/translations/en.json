@@ -16,7 +16,7 @@
       "already_configured": "This MyAnimeList account is already set up.",
       "authorize_url_timeout": "Creating the login link took too long.",
       "cannot_connect": "Could not reach MyAnimeList after logging in. Try again later.",
-      "missing_configuration": "The MyAnimeList integration is not configured.",
+      "missing_configuration": "The Anime Tracker integration is not configured.",
       "missing_credentials": "Add the Client ID and Client Secret of your MyAnimeList API client first.",
       "no_url_available": "No URL available. Check the network (URL) settings of Home Assistant.",
       "oauth_error": "MyAnimeList sent invalid token data.",
@@ -35,7 +35,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "MyAnimeList options",
+        "title": "Anime Tracker options",
         "data": {
           "scan_interval": "Update interval",
           "english_titles": "English titles",

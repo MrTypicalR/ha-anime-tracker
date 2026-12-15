@@ -1,4 +1,4 @@
-"""Actions of the MyAnimeList integration: mark episodes as watched and change list status."""
+"""Actions of the Anime Tracker integration: mark episodes as watched and change list status."""
 
 from __future__ import annotations
 

@@ -1,11 +1,11 @@
-"""Constants for the MyAnimeList integration."""
+"""Constants for the Anime Tracker integration."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 from typing import Final
 
-DOMAIN: Final = "myanimelist"
+DOMAIN: Final = "anime_tracker"
 
 OAUTH2_AUTHORIZE: Final = "https://myanimelist.net/v1/oauth2/authorize"
 OAUTH2_TOKEN: Final = "https://myanimelist.net/v1/oauth2/token"
@@ -22,8 +22,8 @@ MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 240
 
 # The card is served by the integration itself, so nobody has to add a dashboard resource.
-FRONTEND_URL_BASE: Final = "/myanimelist_static"
-CARD_FILENAME: Final = "myanimelist-card.js"
+FRONTEND_URL_BASE: Final = "/anime_tracker_static"
+CARD_FILENAME: Final = "anime-tracker-card.js"
 
 # How often AniList schedules are fetched again, and how far ahead "upcoming" looks.
 SCHEDULE_REFRESH: Final = timedelta(hours=3)

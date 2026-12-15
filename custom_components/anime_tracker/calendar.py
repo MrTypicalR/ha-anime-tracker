@@ -58,5 +58,5 @@ class MyAnimeListCalendar(MyAnimeListEntity, CalendarEntity):
             summary=summary,
             description="\n".join(lines),
             location=entry.streaming[0][0] if entry.streaming else None,
-            uid=f"myanimelist-{entry.id}-{uid_part}",
+            uid=f"anime-tracker-{entry.id}-{uid_part}",
         )

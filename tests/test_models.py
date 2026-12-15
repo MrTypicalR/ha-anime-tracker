@@ -11,7 +11,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[1] / "custom_components" / "myanimelist" / "models.py"
+_PATH = Path(__file__).resolve().parents[1] / "custom_components" / "anime_tracker" / "models.py"
 _SPEC = importlib.util.spec_from_file_location("mal_models", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
 m = importlib.util.module_from_spec(_SPEC)

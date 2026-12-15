@@ -1,4 +1,4 @@
-"""Sensors of the MyAnimeList integration."""
+"""Sensors of the Anime Tracker integration."""
 
 from __future__ import annotations
 

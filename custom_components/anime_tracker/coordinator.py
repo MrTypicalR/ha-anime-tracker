@@ -1,4 +1,4 @@
-"""Data coordinator for the MyAnimeList integration."""
+"""Data coordinator for the Anime Tracker integration."""
 
 from __future__ import annotations
 

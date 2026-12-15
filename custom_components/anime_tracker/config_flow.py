@@ -1,4 +1,4 @@
-"""Config flow for MyAnimeList: log in with OAuth 2, and options."""
+"""Config flow for Anime Tracker: log in to MyAnimeList with OAuth 2, and options."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class MyAnimeListFlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler,
             self._abort_if_unique_id_mismatch(reason="wrong_account")
             return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=data)
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(title=user.name or "MyAnimeList", data=data)
+        return self.async_create_entry(title=user.name or "Anime Tracker", data=data)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """The login stopped working."""

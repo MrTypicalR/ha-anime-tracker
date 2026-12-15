@@ -6,7 +6,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>MyAnimeList card preview</title>
+<title>Anime Tracker card preview</title>
 <style>
   :root {
     --primary-color: #03a9f4; --accent-color: #ff9800; --text-primary-color: #fff; --text-accent-color: #fff;
@@ -33,8 +33,8 @@
   <button id="empty">Empty / full</button>
 </div>
 <div class="grid">
-  <myanimelist-card id="narrow"></myanimelist-card>
-  <myanimelist-card id="wide"></myanimelist-card>
+  <anime-tracker-card id="narrow"></anime-tracker-card>
+  <anime-tracker-card id="wide"></anime-tracker-card>
 </div>
 <div id="toast"><span></span><button></button></div>
 
@@ -54,7 +54,7 @@
     }
   });
 </script>
-<script src="../custom_components/myanimelist/frontend/myanimelist-card.js"></script>
+<script src="../custom_components/anime_tracker/frontend/anime-tracker-card.js"></script>
 <script>
   const now = Date.now();
   const H = 36e5, D = 864e5;
@@ -91,20 +91,20 @@
   const entities = {};
   const states = {};
   function add(key, entity_id, state, attributes = {}) {
-    entities[entity_id] = { entity_id, platform: 'myanimelist', translation_key: key, device_id: 'mal' };
+    entities[entity_id] = { entity_id, platform: 'anime_tracker', translation_key: key, device_id: 'mal' };
     states[entity_id] = { entity_id, state: String(state), attributes, last_updated: new Date().toISOString() + Math.random() };
   }
   function build() {
     const items = empty ? [] : watching;
-    add('watching', 'sensor.myanimelist_aan_het_kijken', items.length, {
+    add('watching', 'sensor.anime_tracker_aan_het_kijken', items.length, {
       items, user: 'voorbeeld', profile_url: 'https://myanimelist.net/profile/voorbeeld', config_entry_id: 'abc' });
-    add('next_episode', 'sensor.myanimelist_volgende_aflevering', empty ? 'unknown' : upcoming[0].airing_at, { upcoming: empty ? [] : upcoming });
-    add('episodes_behind', 'sensor.myanimelist_nog_te_kijken', 7);
-    add('days_watched', 'sensor.myanimelist_dagen_gekeken', 41.73);
-    add('episodes_watched', 'sensor.myanimelist_afleveringen_gekeken', 2511);
-    add('mean_score', 'sensor.myanimelist_gemiddelde_score', 7.84);
-    add('completed', 'sensor.myanimelist_voltooid', 96);
-    add('plan_to_watch', 'sensor.myanimelist_wil_ik_zien', 31);
+    add('next_episode', 'sensor.anime_tracker_volgende_aflevering', empty ? 'unknown' : upcoming[0].airing_at, { upcoming: empty ? [] : upcoming });
+    add('episodes_behind', 'sensor.anime_tracker_nog_te_kijken', 7);
+    add('days_watched', 'sensor.anime_tracker_dagen_gekeken', 41.73);
+    add('episodes_watched', 'sensor.anime_tracker_afleveringen_gekeken', 2511);
+    add('mean_score', 'sensor.anime_tracker_gemiddelde_score', 7.84);
+    add('completed', 'sensor.anime_tracker_voltooid', 96);
+    add('plan_to_watch', 'sensor.anime_tracker_wil_ik_zien', 31);
   }
 
   function hass() {
@@ -132,7 +132,7 @@
     };
   }
   function push() {
-    for (const card of document.querySelectorAll('myanimelist-card')) card.hass = hass();
+    for (const card of document.querySelectorAll('anime-tracker-card')) card.hass = hass();
   }
 
   document.addEventListener('hass-notification', (event) => {

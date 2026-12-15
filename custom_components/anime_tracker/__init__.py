@@ -1,4 +1,4 @@
-"""The MyAnimeList integration: your anime list, broadcasts and progress in Home Assistant."""
+"""The Anime Tracker integration: your MyAnimeList anime list, broadcasts and progress in Home Assistant."""
 
 from __future__ import annotations
 

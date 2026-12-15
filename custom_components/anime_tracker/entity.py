@@ -1,4 +1,4 @@
-"""Base entity for the MyAnimeList integration."""
+"""Base entity for the Anime Tracker integration."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ class MyAnimeListEntity(CoordinatorEntity[MyAnimeListCoordinator]):
         self._attr_translation_key = key
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, str(user.id))},
-            name="MyAnimeList",
-            manufacturer="MyAnimeList",
+            name="Anime Tracker",
+            model="MyAnimeList account",
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=user.profile_url,
         )

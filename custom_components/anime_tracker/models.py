@@ -1,4 +1,4 @@
-"""Data model and pure helpers for the MyAnimeList integration.
+"""Data model and pure helpers for the Anime Tracker integration.
 
 Nothing in this module talks to the network or imports Home Assistant, so it can be
 tested on its own (see tests/test_models.py).

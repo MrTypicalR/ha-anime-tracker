@@ -3,7 +3,7 @@ add_episode:
     config_entry_id:
       selector:
         config_entry:
-          integration: myanimelist
+          integration: anime_tracker
     anime_id:
       required: true
       example: 52991
@@ -25,7 +25,7 @@ set_list_status:
     config_entry_id:
       selector:
         config_entry:
-          integration: myanimelist
+          integration: anime_tracker
     anime_id:
       required: true
       example: 52991

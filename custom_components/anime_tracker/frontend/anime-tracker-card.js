@@ -1,11 +1,11 @@
 /*
- * MyAnimeList card for Home Assistant.
+ * Anime Tracker card for Home Assistant.
  *
- * Comes with the MyAnimeList integration, which loads it on every dashboard: no resource has
+ * Comes with the Anime Tracker integration, which loads it on every dashboard: no resource has
  * to be added. It finds the integration's entities by their translation key, so renamed
  * entities keep working.
  *
- *   type: custom:myanimelist-card
+ *   type: custom:anime-tracker-card
  *   title: Anime          (optional; empty hides it)
  *   max_items: 12         (optional) titles under Watching
  *   upcoming_days: 7      (optional) days under Coming up
@@ -13,8 +13,8 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.1.0';
-const DOMAIN = 'myanimelist';
+const VERSION = '0.2.0';
+const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
   en: {
@@ -49,7 +49,7 @@ const STRINGS = {
     undone: 'Undone',
     add_label: 'Mark episode {n} of {title} as watched',
     more: 'All {n} on MyAnimeList',
-    not_found: 'MyAnimeList was not found. Add the MyAnimeList integration first.',
+    not_found: 'Anime Tracker was not found. Add the Anime Tracker integration first.',
     unavailable: 'MyAnimeList cannot be reached right now.',
     cfg_title: 'Title',
     cfg_max_items: 'Titles under Watching',
@@ -91,7 +91,7 @@ const STRINGS = {
     undone: 'Teruggezet',
     add_label: 'Aflevering {n} van {title} gekeken',
     more: 'Alle {n} op MyAnimeList',
-    not_found: 'MyAnimeList niet gevonden. Voeg eerst de MyAnimeList-integratie toe.',
+    not_found: 'Anime Tracker niet gevonden. Voeg eerst de integratie Anime Tracker toe.',
     unavailable: 'MyAnimeList is nu niet bereikbaar.',
     cfg_title: 'Titel',
     cfg_max_items: 'Titels onder Aan het kijken',
@@ -184,7 +184,7 @@ class Fmt {
 }
 
 const CSS = `
-  :host { display: block; --mal-tile: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  :host { display: block; --tracker-tile: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
   [hidden] { display: none !important; }
   ha-card { overflow: hidden; }
   a { -webkit-tap-highlight-color: transparent; }
@@ -196,15 +196,15 @@ const CSS = `
   .user { font-size: 13px; color: var(--secondary-text-color); text-decoration: none; }
   .user:hover, .name:hover, .slot-title:hover, .more:hover { text-decoration: underline; }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; }
-  .stat { background: var(--mal-tile); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .stat { background: var(--tracker-tile); border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .stat-value { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   .stat-label { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   section { display: flex; flex-direction: column; gap: 8px; }
   h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--primary-text-color); display: flex; align-items: center; gap: 8px; }
-  .count { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); background: var(--mal-tile);
+  .count { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); background: var(--tracker-tile);
     border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
   .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
-  .item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--mal-tile); min-width: 0; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--tracker-tile); min-width: 0; }
   .item.has-new { box-shadow: inset 3px 0 0 var(--accent-color, var(--primary-color)); }
   .cover { flex: none; width: 56px; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: var(--divider-color);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
@@ -257,7 +257,7 @@ const CSS = `
     background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
 `;
 
-class MyAnimeListCard extends HTMLElement {
+class AnimeTrackerCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
@@ -632,14 +632,14 @@ class MyAnimeListCard extends HTMLElement {
   }
 }
 
-if (!customElements.get('myanimelist-card')) {
-  customElements.define('myanimelist-card', MyAnimeListCard);
+if (!customElements.get('anime-tracker-card')) {
+  customElements.define('anime-tracker-card', AnimeTrackerCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
-    type: 'myanimelist-card',
-    name: 'MyAnimeList',
-    description: 'What you are watching, with progress, +1 buttons, upcoming broadcasts and statistics.',
+    type: 'anime-tracker-card',
+    name: 'Anime Tracker',
+    description: 'Your MyAnimeList anime: what you are watching, with progress, +1 buttons, upcoming broadcasts and statistics.',
     preview: true,
   });
-  console.info(`%c MYANIMELIST-CARD %c ${VERSION} `, 'color:#fff;background:#2e51a2;font-weight:700', 'color:#2e51a2;background:#fff');
+  console.info(`%c ANIME-TRACKER-CARD %c ${VERSION} `, 'color:#fff;background:#455a64;font-weight:700', 'color:#455a64;background:#fff');
 }

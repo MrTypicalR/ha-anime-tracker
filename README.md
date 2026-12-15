@@ -1,8 +1,8 @@
-# MyAnimeList for Home Assistant (unofficial)
+# Anime Tracker for Home Assistant
 
-An unofficial integration that brings your [MyAnimeList](https://myanimelist.net) anime list into Home
-Assistant: what you are watching, how far you are, when the next episodes air, and your statistics. Mark
-episodes as watched from the dashboard card, an automation or a voice assistant.
+An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) anime list: what you
+are watching, how far you are, when the next episodes air, and your statistics. Mark episodes as watched from
+the dashboard card, an automation or a voice assistant.
 
 ## Features
 
@@ -12,10 +12,11 @@ episodes as watched from the dashboard card, an automation or a voice assistant.
 - **Calendar** with the broadcasts of what you watch and the premieres of what you plan to watch.
 - **Event entity** that fires once when a new episode of something on your Watching list has aired and you
   have not seen it yet. Handy for a notification.
-- **Actions**: `myanimelist.add_episode` (mark the next episode as watched; moves planned or paused anime to
-  Watching and completes it after the last episode) and `myanimelist.set_list_status`.
-- **Dashboard card** `custom:myanimelist-card`, loaded by the integration itself: covers, progress bars, a +1
-  button with undo, coming broadcasts and statistics. It follows your theme and language (English and Dutch).
+- **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
+  Watching and completes it after the last episode) and `anime_tracker.set_list_status`.
+- **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
+  +1 button with undo, coming broadcasts and statistics. It follows your theme and language (English and
+  Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used.
@@ -23,10 +24,10 @@ episodes as watched from the dashboard card, an automation or a voice assistant.
 ## Installation
 
 With the Home Assistant Marketplace (HACS before Home Assistant 2026.11): add
-`https://github.com/MrTypicalR/ha-myanimelist` as a custom repository (category Integration), download
-MyAnimeList and restart Home Assistant.
+`https://github.com/MrTypicalR/ha-anime-tracker` as a custom repository (category Integration), download
+Anime Tracker and restart Home Assistant.
 
-By hand: copy `custom_components/myanimelist` to the `custom_components` folder of your Home Assistant
+By hand: copy `custom_components/anime_tracker` to the `custom_components` folder of your Home Assistant
 configuration and restart Home Assistant.
 
 ## Setup
@@ -35,7 +36,7 @@ configuration and restart Home Assistant.
    **Create ID**. Choose App Type **web** and fill in `https://my.home-assistant.io/redirect/oauth` as App
    Redirect URL. By creating a client you accept the
    [MyAnimeList API License and Developer Agreement](https://myanimelist.net/static/apiagreement.html).
-2. In Home Assistant go to **Settings > Devices & services > Add integration > MyAnimeList**. Enter the
+2. In Home Assistant go to **Settings > Devices & services > Add integration > Anime Tracker**. Enter the
    Client ID and Client Secret, and log in at MyAnimeList.
 
 Keep your Client ID and Client Secret to yourself: the agreement does not allow sharing them. This
@@ -46,7 +47,7 @@ Options: update interval (default 15 minutes), English titles, and AniList broad
 ## Card
 
 ```yaml
-type: custom:myanimelist-card
+type: custom:anime-tracker-card
 title: Anime          # optional; empty hides it
 max_items: 12         # titles under Watching
 upcoming_days: 7      # days under Coming up
@@ -65,7 +66,7 @@ Notify when a new episode is out:
 ```yaml
 triggers:
   - trigger: state
-    entity_id: event.myanimelist_new_episode
+    entity_id: event.anime_tracker_new_episode
 actions:
   - action: notify.notify
     data:
@@ -84,14 +85,14 @@ actions:
 
 ## Not official
 
-This is a community project. It is not affiliated with, endorsed by or sponsored by MyAnimeList or AniList.
-MyAnimeList and AniList are names and trademarks of their respective owners; they are only used here to say
-which services this integration works with. The integration uses only the official MyAnimeList API and the
-public AniList API, does not scrape websites and contains no MyAnimeList logo.
+Anime Tracker is a community project. It is not affiliated with, endorsed by or sponsored by MyAnimeList or
+AniList. MyAnimeList and AniList are names and trademarks of their respective owners; they are only used here
+to say which services this integration works with. The integration uses only the official MyAnimeList API and
+the public AniList API, does not scrape websites and contains no MyAnimeList logo.
 
 ## Support
 
-Report problems in the [issues](https://github.com/MrTypicalR/ha-myanimelist/issues) of this repository.
+Report problems in the [issues](https://github.com/MrTypicalR/ha-anime-tracker/issues) of this repository.
 MyAnimeList and AniList do not support this integration.
 
 ## Notes

@@ -1,4 +1,4 @@
-"""Diagnostics for the MyAnimeList integration. Holds no login data and no titles."""
+"""Diagnostics for the Anime Tracker integration. Holds no login data and no titles."""
 
 from __future__ import annotations
 
