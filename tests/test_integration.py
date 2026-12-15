@@ -200,7 +200,12 @@ async def test_set_list_status_dropped(hass: HomeAssistant, client) -> None:
     await hass.services.async_call(DOMAIN, "set_list_status", {"anime_id": 10, "status": "dropped"}, blocking=True)
     client["async_update_list_status"].assert_awaited_once_with(10, {"status": "dropped"})
     assert hass.states.get("sensor.anime_tracker_watching").state == "0"
-    assert hass.states.get("sensor.anime_tracker_dropped").state == "1"
+    # The Dropped sensor is disabled by default, so check the list itself.
+    response = await hass.services.async_call(
+        DOMAIN, "get_list", {"status": "dropped"}, blocking=True, return_response=True
+    )
+    assert [item["id"] for item in response["items"]] == [10]
+    assert response["counts"]["watching"] == 0
 
 
 async def test_new_episode_message(hass: HomeAssistant, client) -> None:
