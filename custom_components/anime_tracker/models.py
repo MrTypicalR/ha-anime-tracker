@@ -588,6 +588,52 @@ def progress_update(entry: AnimeEntry, count: int, today: str) -> dict[str, Any]
     return update
 
 
+# ---- The Watched button in the new-episode push ----
+
+WATCHED_ACTION_PREFIX = "ANIME_TRACKER_WATCHED"
+
+
+def watched_action(entry_id: str, anime_id: int, episode: int) -> str:
+    """The id of the Watched button in a push. It names the account, the anime and the episode it marks."""
+    return f"{WATCHED_ACTION_PREFIX}_{entry_id}_{anime_id}_{episode}"
+
+
+def parse_watched_action(action: Any) -> tuple[str, int, int] | None:
+    """(config entry id, anime id, episode) of a Watched button; None for any other action."""
+    prefix = f"{WATCHED_ACTION_PREFIX}_"
+    if not isinstance(action, str) or not action.startswith(prefix):
+        return None
+    parts = action[len(prefix) :].rsplit("_", 2)
+    if len(parts) != 3 or not parts[0]:
+        return None
+    try:
+        anime_id, episode = int(parts[1]), int(parts[2])
+    except ValueError:
+        return None
+    if anime_id < 1 or episode < 1:
+        return None
+    return parts[0], anime_id, episode
+
+
+def next_to_watch(entry: AnimeEntry) -> int | None:
+    """The first episode not watched yet, which a Watched button marks; None when there is none left."""
+    episode = entry.episodes_watched + 1
+    if entry.num_episodes and episode > entry.num_episodes:
+        return None
+    return episode
+
+
+def watched_button_update(entry: AnimeEntry, episode: int, today: str) -> dict[str, Any] | None:
+    """The list-status fields for a pressed Watched button.
+
+    None when that episode is no longer the next one: it was marked already (a second
+    press, or the card), or the progress changed since the push was sent.
+    """
+    if entry.episodes_watched != episode - 1:
+        return None
+    return progress_update(entry, 1, today)
+
+
 # ---- Manga ----
 
 

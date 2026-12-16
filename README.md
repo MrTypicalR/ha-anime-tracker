@@ -19,7 +19,9 @@ and get a push message when a new episode is out.
 - **Event entity** that fires once when a new episode of something on your Watching list has aired and you
   have not seen it yet. Handy for automations.
 - **New-episode messages** (optional): a push message to the phones you choose, without writing an
-  automation. Tapping it can open a dashboard page.
+  automation. Tapping it can open a dashboard page. The message has a **Watched ep N** button that marks the
+  first episode you have not seen yet as watched (when you are behind, that is not the new one). Pressing it
+  twice, or on a second phone, does nothing more. If MyAnimeList cannot be reached, you get a message.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
   `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status` and
@@ -28,8 +30,9 @@ and get a push message when a new episode is out.
   +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
   watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
   Plan to watch), with undo. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
-  Completed, and the same for manga), the most recently changed first. It follows your theme and language
-  (English and Dutch).
+  Completed, and the same for manga), the most recently changed first. When you finish an anime or manga
+  without a score, the card asks for one (1 to 10, or Later); under Completed you give or change a score
+  with one tap. It follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used.
@@ -118,7 +121,8 @@ actions:
   Assistant. The integration keeps them in memory; the recorder keeps the history of the entities, but not
   the long lists in their attributes.
 - The new-episode message goes through the Home Assistant app's push service, like every other push
-  message to that phone. It holds the title, the episode number and the cover link.
+  message to that phone. It holds the title, the episode number and the cover link. The Watched button
+  only names your Home Assistant entry, the MyAnimeList ID and the episode number.
 - With the AniList option on, only the MyAnimeList IDs of anime you watch or plan to watch are sent to
   AniList, without your user name. Nothing is sent anywhere else.
 

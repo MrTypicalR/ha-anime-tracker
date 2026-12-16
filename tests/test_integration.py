@@ -228,11 +228,38 @@ async def test_new_episode_message(hass: HomeAssistant, client) -> None:
     assert calls[0].data["message"] == "Finished show: episode 4 is out."
     assert calls[0].data["data"]["url"] == "/lovelace/anime"
     assert calls[0].data["data"]["tag"] == "anime_10_4"
+    # Three of twelve watched, so the button marks episode 4.
+    assert calls[0].data["data"]["actions"] == [
+        {"action": f"ANIME_TRACKER_WATCHED_{entry.entry_id}_10_4", "title": "Watched ep 4"}
+    ]
 
     # The same data again (a failed update) sends nothing.
     coordinator.async_update_listeners()
     await hass.async_block_till_done()
     assert len(calls) == 1
+
+
+async def test_watched_button(hass: HomeAssistant, client) -> None:
+    """The Watched button in the push marks the episode once; other buttons are left alone."""
+    entry = await setup_entry(hass)
+    client["async_update_list_status"].return_value = {"status": "watching", "num_episodes_watched": 4}
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "SOMETHING_ELSE"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "ANIME_TRACKER_WATCHED_other-entry_10_4"})
+    await hass.async_block_till_done()
+    client["async_update_list_status"].assert_not_awaited()
+
+    action = f"ANIME_TRACKER_WATCHED_{entry.entry_id}_10_4"
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    fields = client["async_update_list_status"].await_args.args[1]
+    assert client["async_update_list_status"].await_args.args[0] == 10
+    assert fields["num_watched_episodes"] == 4
+    assert hass.states.get("sensor.anime_tracker_watching").attributes["items"][0]["watched"] == 4
+
+    # Pressed again (or on a second phone): episode 4 is marked already, so nothing is sent.
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert client["async_update_list_status"].await_count == 1
 
 
 async def test_no_message_when_off(hass: HomeAssistant, client) -> None:

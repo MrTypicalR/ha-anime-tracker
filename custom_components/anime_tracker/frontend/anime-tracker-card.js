@@ -14,7 +14,7 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -92,6 +92,20 @@ const STRINGS = {
     list_loading: 'Loading…',
     list_failed: 'The list could not be loaded.',
     cfg_show_list: 'My list',
+    rate_done_anime: 'Completed!',
+    rate_done_manga: 'Finished!',
+    rate_title: 'Your score',
+    rate_question: 'What score do you give {title}?',
+    rate_hint: '1 = appalling · 10 = masterpiece',
+    score_names: ['Appalling', 'Horrible', 'Very bad', 'Bad', 'Average', 'Fine', 'Good', 'Very good', 'Great', 'Masterpiece'],
+    scores: 'Score',
+    rate_later: 'Later',
+    rate_clear: 'Remove score',
+    rate_add: 'Rate',
+    rate_add_label: 'Give {title} a score',
+    rate_change_label: 'Change the score of {title}',
+    rated_toast: '{title}: score {n}',
+    rate_cleared: '{title}: score removed',
   },
   nl: {
     title: 'Anime',
@@ -167,6 +181,20 @@ const STRINGS = {
     list_loading: 'Laden…',
     list_failed: 'De lijst kon niet worden geladen.',
     cfg_show_list: 'Mijn lijst',
+    rate_done_anime: 'Voltooid!',
+    rate_done_manga: 'Uitgelezen!',
+    rate_title: 'Jouw cijfer',
+    rate_question: 'Welk cijfer geef je {title}?',
+    rate_hint: '1 = verschrikkelijk · 10 = meesterwerk',
+    score_names: ['Verschrikkelijk', 'Vreselijk', 'Heel slecht', 'Slecht', 'Gemiddeld', 'Redelijk', 'Goed', 'Heel goed', 'Geweldig', 'Meesterwerk'],
+    scores: 'Cijfer',
+    rate_later: 'Later',
+    rate_clear: 'Cijfer wissen',
+    rate_add: 'Cijfer geven',
+    rate_add_label: 'Geef {title} een cijfer',
+    rate_change_label: 'Cijfer van {title} wijzigen',
+    rated_toast: '{title}: cijfer {n}',
+    rate_cleared: '{title}: cijfer gewist',
   },
 };
 
@@ -381,6 +409,36 @@ const CSS = `
   .more-btn { align-self: flex-start; border: none; background: none; padding: 6px 0; cursor: pointer; font: inherit; font-size: 13px;
     color: var(--primary-color); }
   .more-btn:hover { text-decoration: underline; }
+  .rate-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 12px;
+    font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .rate-btn.empty { color: var(--primary-color); border-color: color-mix(in srgb, var(--primary-color) 45%, transparent); }
+  .rate-btn:hover { border-color: var(--primary-color); }
+  .rate-btn:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  dialog.rate-dialog { border: none; border-radius: 24px; padding: 0; width: min(92vw, 400px); max-width: 92vw;
+    background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--primary-text-color);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); font-family: var(--ha-font-family-body, inherit); }
+  dialog.rate-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .rate { padding: 20px; display: flex; flex-direction: column; gap: 16px; outline: none; }
+  .rate-head { display: flex; align-items: center; gap: 14px; }
+  .rate-cover { flex: none; width: 52px; aspect-ratio: 2 / 3; border-radius: 8px; object-fit: cover; background: var(--divider-color); }
+  .rate-title { font-size: 18px; font-weight: 600; line-height: 1.3; }
+  .rate-sub { font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); margin-top: 2px; }
+  .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .score-btn { min-height: 44px; border-radius: 12px; border: 1px solid var(--divider-color); background: transparent; cursor: pointer;
+    color: var(--primary-text-color); font-family: inherit; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
+    transition: transform 0.1s ease; }
+  .score-btn:hover { border-color: var(--primary-color); }
+  .score-btn:active { transform: scale(0.95); }
+  .score-btn[aria-pressed='true'] { background: var(--primary-color); border-color: transparent; color: var(--text-primary-color, #fff); }
+  .score-btn:focus-visible, .text-btn:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .score-btn:disabled, .text-btn:disabled { opacity: 0.6; cursor: default; }
+  .rate-hint { min-height: 18px; text-align: center; font-size: 13px; color: var(--secondary-text-color); }
+  .rate-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+  .text-btn { min-height: 36px; padding: 8px 14px; border: none; border-radius: 999px; background: transparent; cursor: pointer;
+    color: var(--primary-color); font-family: inherit; font-size: 14px; font-weight: 500; }
+  .text-btn:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+  @media (prefers-reduced-motion: reduce) { .score-btn { transition: none; } }
   .notice { font-size: 14px; padding: 10px 12px; border-radius: 12px; color: var(--primary-text-color);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
 `;
@@ -389,6 +447,21 @@ class AnimeTrackerCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
+    // The card is drawn into .main; the score dialog lives next to it, so a redraw does not close it.
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="main"></div><dialog class="rate-dialog"></dialog>`;
+    this._main = this.shadowRoot.querySelector('.main');
+    this._dialog = this.shadowRoot.querySelector('dialog');
+    this._dialog.addEventListener('close', () => {
+      this._rating = null;
+    });
+    // A click on the dimmed backdrop closes the dialog; the content fills the dialog itself.
+    this._dialog.addEventListener('click', (event) => {
+      if (event.target === this._dialog) this._dialog.close();
+    });
+    this._dialog.addEventListener('pointerover', (event) => this._hintScore(event));
+    this._dialog.addEventListener('focusin', (event) => this._hintScore(event));
+    this._dialog.addEventListener('pointerleave', () => this._hintScore(null));
+    this._rating = null;
     this._pending = new Set();
     this._signature = '';
     this._items = [];
@@ -523,7 +596,7 @@ class AnimeTrackerCard extends HTMLElement {
       this._items = [];
       this._manga = [];
       this._season = [];
-      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap"><div class="empty">${esc(t.not_found)}</div></div></ha-card>`;
+      this._main.innerHTML = `<ha-card><div class="wrap"><div class="empty">${esc(t.not_found)}</div></div></ha-card>`;
       return;
     }
 
@@ -555,15 +628,15 @@ class AnimeTrackerCard extends HTMLElement {
       if (this._config.show_list !== false) sections.push(this._myList(keys, fmt));
       if (this._config.show_season !== false) sections.push(this._seasonSection(keys, fmt));
     }
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">${header}${sections.join('')}</div></ha-card>`;
+    this._main.innerHTML = `<ha-card><div class="wrap">${header}${sections.join('')}</div></ha-card>`;
     this._hideBrokenImages();
     this._updateTimes();
   }
 
   /* A cover that does not load leaves the plain placeholder instead of a broken-image icon. */
-  _hideBrokenImages() {
+  _hideBrokenImages(root = this._main) {
     // Only the error event: some browsers report lazy images that have not loaded yet as complete.
-    for (const img of this.shadowRoot.querySelectorAll('img')) {
+    for (const img of root.querySelectorAll('img')) {
       img.addEventListener('error', () => img.remove(), { once: true });
     }
   }
@@ -846,7 +919,14 @@ class AnimeTrackerCard extends HTMLElement {
       else if (total && item.media_type !== 'movie') progress = fill(t.eps, { n: total });
       else if (item.media_type === 'movie') progress = t.movie;
     }
-    const score = Number(item.score) > 0 ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    const scored = Number(item.score) > 0;
+    let score = scored ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    if (item.status === 'completed') {
+      const label = fill(scored ? t.rate_change_label : t.rate_add_label, { title: item.title });
+      score = `<button class="rate-btn${scored ? '' : ' empty'}" data-action="rate" data-kind="${kind}" data-id="${Number(item.id)}" aria-label="${esc(label)}" title="${esc(label)}">★ ${
+        scored ? esc(Number(item.score)) : esc(t.rate_add)
+      }</button>`;
+    }
     return `
       <div class="item">
         <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
@@ -919,6 +999,7 @@ class AnimeTrackerCard extends HTMLElement {
         text: t.undo,
         action: () => this._undoStatus(kind, id, before),
       });
+      if (status === 'completed' && before.status !== 'completed' && !(Number(item.score) > 0)) this._openRating(kind, item, true);
     } catch (err) {
       // Home Assistant shows the error itself; the picker goes back to the real status.
     } finally {
@@ -1048,7 +1129,20 @@ class AnimeTrackerCard extends HTMLElement {
       this._render(true);
       return;
     }
+    if (action === 'rate-score') {
+      this._saveScore(Number(button.dataset.score));
+      return;
+    }
+    if (action === 'rate-later') {
+      this._dialog.close();
+      return;
+    }
     const id = Number(button.dataset.id);
+    if (action === 'rate') {
+      const item = this._findItem(button.dataset.kind, id);
+      if (item) this._openRating(button.dataset.kind, item, false);
+      return;
+    }
     if (button.dataset.action === 'add') this._add(id);
     else if (button.dataset.action === 'chapter') this._addChapter(id);
     else if (button.dataset.action === 'plan') this._plan(id);
@@ -1073,6 +1167,7 @@ class AnimeTrackerCard extends HTMLElement {
         ? fill(t.completed_toast, { title: item.title })
         : fill(t.watched_toast, { title: item.title, n: response?.episodes ?? before.episodes + 1 });
       this._toast(message, { text: t.undo, action: () => this._undo(id, before) });
+      if (completed && !(Number(response?.score) > 0)) this._openRating('anime', item, true);
     } catch (err) {
       // Home Assistant shows the error itself.
     } finally {
@@ -1104,6 +1199,7 @@ class AnimeTrackerCard extends HTMLElement {
         text: t.undo,
         action: () => this._undoManga(id, before),
       });
+      if (completed && !(Number(response?.score) > 0)) this._openRating('manga', item, true);
     } catch (err) {
       // Home Assistant shows the error itself.
     } finally {
@@ -1156,6 +1252,101 @@ class AnimeTrackerCard extends HTMLElement {
       this._toast(t.undone);
     } catch (err) {
       // Home Assistant shows the error itself.
+    }
+  }
+
+  /* The score dialog: after finishing an anime or manga, or from a Completed item under My list. */
+  _openRating(kind, item, finished) {
+    if (!this._hass) return;
+    this._rating = {
+      kind,
+      id: Number(item.id),
+      title: item.title,
+      picture: httpsUrl(item.picture),
+      score: Number(item.score) > 0 ? Number(item.score) : 0,
+      finished,
+      saving: false,
+    };
+    this._renderRating();
+    if (!this._dialog.open) {
+      try {
+        this._dialog.showModal();
+      } catch (err) {
+        this._dialog.show();
+      }
+    }
+    // Focus the dialog itself, so no score looks chosen before you pick one.
+    this._dialog.querySelector('.rate')?.focus();
+  }
+
+  _renderRating() {
+    const rating = this._rating;
+    if (!rating) return;
+    const t = strings(this._hass?.locale?.language);
+    const heading = rating.finished ? (rating.kind === 'manga' ? t.rate_done_manga : t.rate_done_anime) : t.rate_title;
+    const buttons = Array.from({ length: 10 }, (_, i) => i + 1)
+      .map(
+        (n) =>
+          `<button class="score-btn" data-action="rate-score" data-score="${n}" aria-pressed="${n === rating.score}" title="${esc(
+            `${n} · ${t.score_names[n - 1]}`
+          )}" aria-label="${esc(`${n}, ${t.score_names[n - 1]}`)}" ${rating.saving ? 'disabled' : ''}>${n}</button>`
+      )
+      .join('');
+    this._dialog.setAttribute('aria-label', heading);
+    this._dialog.innerHTML = `
+      <div class="rate" tabindex="-1" autofocus>
+        <div class="rate-head">
+          ${rating.picture ? `<img class="rate-cover" src="${esc(rating.picture)}" alt="" referrerpolicy="no-referrer">` : ''}
+          <div>
+            <div class="rate-title">${esc(heading)}</div>
+            <div class="rate-sub">${esc(fill(t.rate_question, { title: rating.title }))}</div>
+          </div>
+        </div>
+        <div class="scores" role="group" aria-label="${esc(t.scores)}">${buttons}</div>
+        <div class="rate-hint">${esc(this._hintText(rating.score))}</div>
+        <div class="rate-actions">
+          ${rating.score ? `<button class="text-btn" data-action="rate-score" data-score="0" ${rating.saving ? 'disabled' : ''}>${esc(t.rate_clear)}</button>` : ''}
+          <button class="text-btn" data-action="rate-later">${esc(t.rate_later)}</button>
+        </div>
+      </div>`;
+    this._hideBrokenImages(this._dialog);
+  }
+
+  _hintText(score) {
+    const t = strings(this._hass?.locale?.language);
+    return score >= 1 && score <= 10 ? `${score} · ${t.score_names[score - 1]}` : t.rate_hint;
+  }
+
+  _hintScore(event) {
+    const hint = this._dialog.querySelector('.rate-hint');
+    if (!hint || !this._rating) return;
+    const button = event?.composedPath?.().find((el) => el instanceof HTMLElement && el.classList.contains('score-btn'));
+    hint.textContent = this._hintText(button ? Number(button.dataset.score) : this._rating.score);
+  }
+
+  async _saveScore(score) {
+    const rating = this._rating;
+    if (!rating || rating.saving || !this._hass || !(score >= 0 && score <= 10)) return;
+    const t = strings(this._hass.locale?.language);
+    const manga = rating.kind === 'manga';
+    rating.saving = true;
+    this._renderRating();
+    try {
+      await this._hass.callService(
+        DOMAIN,
+        manga ? 'set_manga_list_status' : 'set_list_status',
+        this._serviceData(manga ? { manga_id: rating.id, score } : { anime_id: rating.id, score })
+      );
+      this._toast(score ? fill(t.rated_toast, { title: rating.title, n: score }) : fill(t.rate_cleared, { title: rating.title }));
+      if (this._rating === rating) this._dialog.close();
+      this._list.key = '';
+      this._render(true);
+    } catch (err) {
+      // Home Assistant shows the error itself; the dialog stays open to try again.
+      if (this._rating === rating) {
+        rating.saving = false;
+        this._renderRating();
+      }
     }
   }
 

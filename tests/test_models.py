@@ -505,5 +505,39 @@ class ByStatusTests(unittest.TestCase):
         self.assertEqual([e.id for e in m.by_status(items, "plan_to_read")], [3])
 
 
+class WatchedButtonTests(unittest.TestCase):
+    ENTRY_ID = "01M9XD37DNCH8HSB3YPFAAR05R"
+
+    def test_action_round_trip(self):
+        action = m.watched_action(self.ENTRY_ID, 52991, 12)
+        self.assertEqual(action, f"ANIME_TRACKER_WATCHED_{self.ENTRY_ID}_52991_12")
+        self.assertEqual(m.parse_watched_action(action), (self.ENTRY_ID, 52991, 12))
+        # A config entry id with an underscore still parses, because the numbers are split off the end.
+        self.assertEqual(m.parse_watched_action(m.watched_action("a_b", 1, 2)), ("a_b", 1, 2))
+
+    def test_other_actions(self):
+        for action in (None, 12, "", "FALSE_ALARM", "ANIME_TRACKER_WATCHED_", "ANIME_TRACKER_WATCHED_x_1",
+                       "ANIME_TRACKER_WATCHED_x_a_2", "ANIME_TRACKER_WATCHED_x_0_2", "ANIME_TRACKER_WATCHED__1_2"):
+            self.assertIsNone(m.parse_watched_action(action), action)
+
+    def test_next_to_watch(self):
+        self.assertEqual(m.next_to_watch(entry(episodes_watched=3, num_episodes=12)), 4)
+        self.assertEqual(m.next_to_watch(entry(episodes_watched=3)), 4)  # length not known yet
+        self.assertIsNone(m.next_to_watch(entry(episodes_watched=12, num_episodes=12)))
+
+    def test_update_only_for_the_next_episode(self):
+        show = entry(list_status="watching", episodes_watched=3, num_episodes=12, start_date="2026-12-01")
+        self.assertEqual(m.watched_button_update(show, 4, TODAY), {"num_watched_episodes": 4})
+        self.assertIsNone(m.watched_button_update(show, 3, TODAY))  # pressed twice
+        self.assertIsNone(m.watched_button_update(show, 6, TODAY))  # progress changed since the push
+
+    def test_last_episode_completes(self):
+        show = entry(list_status="watching", episodes_watched=11, num_episodes=12, start_date="2026-12-01")
+        update = m.watched_button_update(show, 12, TODAY)
+        self.assertEqual(update["status"], "completed")
+        self.assertEqual(update["num_watched_episodes"], 12)
+        self.assertEqual(update["finish_date"], TODAY)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -180,10 +180,11 @@
             else if (data.status === 'completed' && book.total_chapters) book.chapters = book.total_chapters;
             if (data.volumes != null) book.volumes = data.volumes;
             if (data.is_rereading != null) book.rereading = data.is_rereading;
+            if (data.score != null) book.score = data.score || null;
           }
           build();
           setTimeout(push, 0);
-          return { context: {}, response: { manga_id: book.id, status: book.status, chapters: book.chapters } };
+          return { context: {}, response: { manga_id: book.id, status: book.status, chapters: book.chapters, score: book.score || 0 } };
         }
         let item = allAnime().find((w) => w.id === data.anime_id);
         const tile = season.find((a) => a.id === data.anime_id);
@@ -202,12 +203,13 @@
           if (data.episodes != null) item.watched = data.episodes;
           else if (data.status === 'completed' && item.total) item.watched = item.total;
           if (data.is_rewatching != null) item.rewatching = data.is_rewatching;
+          if (data.score != null) item.score = data.score || null;
           item.behind = item.aired != null ? Math.max(0, item.aired - item.watched) : null;
         }
         if (tile) { tile.status = item.status; tile.watched = item.watched; tile.rewatching = item.rewatching; }
         build();
         setTimeout(push, 0);
-        return { context: {}, response: { anime_id: item.id, status: item.status, episodes: item.watched } };
+        return { context: {}, response: { anime_id: item.id, status: item.status, episodes: item.watched, score: item.score || 0 } };
       },
     };
   }

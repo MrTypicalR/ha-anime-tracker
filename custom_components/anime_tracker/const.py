@@ -39,6 +39,8 @@ SEASON_REFRESH: Final = timedelta(hours=12)
 SEASON_LIMIT: Final = 30
 
 EVENT_NEW_EPISODE: Final = "new_episode"
+# Fired by the Home Assistant app when a button in a push is pressed.
+EVENT_NOTIFICATION_ACTION: Final = "mobile_app_notification_action"
 
 SERVICE_ADD_EPISODE: Final = "add_episode"
 SERVICE_SET_LIST_STATUS: Final = "set_list_status"

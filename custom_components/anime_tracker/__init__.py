@@ -54,7 +54,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) 
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    if (stop_notifier := EpisodeNotifier(hass, coordinator).async_start()) is not None:
+    notifier = EpisodeNotifier(hass, coordinator)
+    entry.async_on_unload(notifier.async_listen_actions())
+    if (stop_notifier := notifier.async_start()) is not None:
         entry.async_on_unload(stop_notifier)
 
     # Token refreshes update the entry too; reload only when the options change.
