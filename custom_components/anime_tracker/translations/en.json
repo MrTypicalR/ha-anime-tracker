@@ -40,9 +40,13 @@
           "scan_interval": "Update interval",
           "english_titles": "English titles",
           "use_anilist": "Broadcast times from AniList",
+          "streaming_first": "Streaming service first",
           "manga": "Manga list",
           "season": "Anime of this season",
+          "new_seasons": "New seasons of anime you watched",
           "notify_new_episode": "Message for a new episode",
+          "notify_new_season": "Message for a new season",
+          "weekly_summary": "Weekly overview",
           "notify_devices": "Phones",
           "notify_open_path": "Page to open"
         },
@@ -50,9 +54,13 @@
           "scan_interval": "How often your list is fetched from MyAnimeList.",
           "english_titles": "Show the English title where MyAnimeList has one, instead of the main title.",
           "use_anilist": "AniList knows the exact time and number of upcoming episodes, and where they stream. Only the MyAnimeList IDs of anime you watch or plan to watch are sent, without your user name. When off, the weekly broadcast slot from MyAnimeList is used.",
+          "streaming_first": "The streaming service whose link comes first in the card, such as Crunchyroll. Empty keeps AniList's order. Services that only work in the United States go last when Home Assistant is set to another country.",
           "manga": "Show what you are reading, with +1 buttons for chapters.",
           "season": "Show the most popular anime that start this season, and whether they are on your list.",
+          "new_seasons": "Show the coming seasons and sequels of anime you completed or are watching. AniList is asked for the anime of this season and the next two; nothing about you is sent.",
           "notify_new_episode": "Send a push message when a new episode is out of an anime you are watching and have not seen yet.",
+          "notify_new_season": "Send a push message when a new season of an anime you watched is announced, with a Plan to watch button. Needs New seasons.",
+          "weekly_summary": "Every Sunday at 20:00, send how many episodes (and hours) you watched and chapters you read that week. Nothing is sent for a week without any.",
           "notify_devices": "The phones with the Home Assistant app that get the message.",
           "notify_open_path": "Optional: the dashboard page that opens when you tap the message, such as /lovelace/anime."
         }
@@ -122,6 +130,9 @@
       },
       "season": {
         "name": "This season"
+      },
+      "new_seasons": {
+        "name": "New seasons"
       }
     }
   },
@@ -278,6 +289,34 @@
         "status": {
           "name": "Status",
           "description": "The part of the list to give. Reading and Plan to read are for manga, Watching and Plan to watch for anime."
+        }
+      }
+    },
+    "search": {
+      "name": "Search",
+      "description": "Searches MyAnimeList for anime or manga by title. Gives up to 10 results, with your status and score when one is on your list. For the dashboard card.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "media": {
+          "name": "Anime or manga",
+          "description": "What to search. Manga only works when manga is switched on in the options."
+        },
+        "query": {
+          "name": "Title",
+          "description": "(Part of) the title, at least 3 characters."
+        }
+      }
+    },
+    "get_suggestions": {
+      "name": "Get suggestions",
+      "description": "Gives the anime MyAnimeList suggests for you, based on your list; only those not on your list yet. Can be empty for a new account. For the dashboard card.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
         }
       }
     }

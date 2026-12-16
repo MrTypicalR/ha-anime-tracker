@@ -17,8 +17,10 @@ from .models import (
     AnimeEntry,
     MangaEntry,
     Schedule,
+    UpcomingAnime,
     UserInfo,
     parse_anilist_media,
+    parse_anilist_upcoming,
     parse_list_item,
     parse_manga_item,
     parse_user,
@@ -49,6 +51,9 @@ MANGA_LIST_FIELDS = (
 SIMPLE_MANGA_LIST_FIELDS = f"list_status,{MANGA_FIELDS}"
 SEASON_FIELDS = f"{ANIME_FIELDS},num_list_users"
 SEASON_LIMIT = 100
+SEARCH_LIMIT = 10
+SUGGESTION_LIMIT = 20
+ANILIST_SEASON_PAGES = 4
 
 ANILIST_QUERY = """
 query ($ids: [Int]) {
@@ -60,6 +65,28 @@ query ($ids: [Int]) {
       nextAiringEpisode { airingAt episode }
       airingSchedule(notYetAired: true, perPage: 10) { nodes { airingAt episode } }
       externalLinks { site url type isDisabled }
+    }
+  }
+}
+"""
+
+
+ANILIST_SEASON_QUERY = """
+query ($season: MediaSeason, $year: Int, $page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    media(season: $season, seasonYear: $year, type: ANIME, isAdult: false,
+          format_in: [TV, TV_SHORT, ONA, MOVIE], sort: POPULARITY_DESC) {
+      idMal
+      title { romaji english }
+      format
+      status
+      episodes
+      season
+      seasonYear
+      startDate { year month day }
+      coverImage { large }
+      relations { edges { relationType node { idMal type } } }
     }
   }
 }
@@ -244,6 +271,49 @@ class MyAnimeListClient:
             raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
         return body
 
+    async def async_search_anime(self, query: str, limit: int = SEARCH_LIMIT) -> list[AnimeEntry]:
+        """Anime whose title matches, as MyAnimeList ranks them, with your list status when on your list."""
+        body = await self._request(
+            "GET",
+            f"{API_BASE}/anime",
+            params={"q": query, "limit": str(limit), "fields": f"{ANIME_FIELDS},my_list_status"},
+        )
+        return self._anime_nodes(body)
+
+    async def async_get_suggestions(self, limit: int = SUGGESTION_LIMIT) -> list[AnimeEntry]:
+        """Anime MyAnimeList suggests for you, based on your list. Can be empty for a new account."""
+        body = await self._request(
+            "GET",
+            f"{API_BASE}/anime/suggestions",
+            params={"limit": str(limit), "fields": f"{ANIME_FIELDS},my_list_status"},
+        )
+        return self._anime_nodes(body)
+
+    @staticmethod
+    def _anime_nodes(body: Any) -> list[AnimeEntry]:
+        if not isinstance(body, dict):
+            raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
+        entries: list[AnimeEntry] = []
+        for item in body.get("data") or []:
+            if isinstance(item, dict) and (entry := parse_list_item({"node": item.get("node")})) is not None:
+                entries.append(entry)
+        return entries
+
+    async def async_search_manga(self, query: str, limit: int = SEARCH_LIMIT) -> list[MangaEntry]:
+        """Manga whose title matches, with your list status when on your list."""
+        body = await self._request(
+            "GET",
+            f"{API_BASE}/manga",
+            params={"q": query, "limit": str(limit), "fields": f"{MANGA_FIELDS},my_list_status"},
+        )
+        if not isinstance(body, dict):
+            raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
+        entries: list[MangaEntry] = []
+        for item in body.get("data") or []:
+            if isinstance(item, dict) and (entry := parse_manga_item({"node": item.get("node")})) is not None:
+                entries.append(entry)
+        return entries
+
     async def async_get_manga(self, manga_id: int) -> MangaEntry:
         """One manga, with the user's list status if it is on the list."""
         body = await self._request(
@@ -264,14 +334,52 @@ class MyAnimeListClient:
 
 
 class AniListClient:
-    """Broadcast schedules and streaming links from AniList, looked up by MyAnimeList id.
+    """Broadcast schedules, streaming links and coming seasons from AniList.
 
-    Only MyAnimeList ids are sent; no user name and no login.
+    Only MyAnimeList ids (for schedules) or a season (for coming seasons) are sent; no user
+    name and no login.
     """
 
     def __init__(self, session: ClientSession) -> None:
         """Use the given HTTP session."""
         self._session = session
+
+    async def _async_page(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        """One Page of a GraphQL query."""
+        try:
+            async with self._session.post(
+                ANILIST_URL,
+                json={"query": query, "variables": variables},
+                headers={"Accept": "application/json"},
+                timeout=TIMEOUT,
+            ) as response:
+                if response.status != HTTPStatus.OK:
+                    raise AniListError(f"AniList answered HTTP {response.status}")
+                body = await response.json(content_type=None)
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise AniListError(str(err) or type(err).__name__) from err
+        if not isinstance(body, dict):
+            raise AniListError("AniList sent an unexpected answer")
+        if body.get("errors"):
+            raise AniListError(f"AniList returned errors: {body['errors']}")
+        data = body.get("data")
+        page = data.get("Page") if isinstance(data, dict) else None
+        return page if isinstance(page, dict) else {}
+
+    async def async_get_season_anime(self, year: int, season: str) -> list[UpcomingAnime]:
+        """The anime (TV, ONA and movies) that start in a season, the most popular first."""
+        found: list[UpcomingAnime] = []
+        for number in range(1, ANILIST_SEASON_PAGES + 1):
+            page = await self._async_page(
+                ANILIST_SEASON_QUERY, {"season": season.upper(), "year": year, "page": number}
+            )
+            for media in page.get("media") or []:
+                if isinstance(media, dict) and (anime := parse_anilist_upcoming(media)) is not None:
+                    found.append(anime)
+            info = page.get("pageInfo")
+            if not (isinstance(info, dict) and info.get("hasNextPage")):
+                break
+        return found
 
     async def async_get_schedules(self, mal_ids: Iterable[int]) -> dict[int, Schedule]:
         """Schedules for the given anime. Anime that AniList does not know are left out."""
@@ -279,25 +387,8 @@ class AniListClient:
         schedules: dict[int, Schedule] = {}
         for start in range(0, len(ids), ANILIST_CHUNK):
             chunk = ids[start : start + ANILIST_CHUNK]
-            try:
-                async with self._session.post(
-                    ANILIST_URL,
-                    json={"query": ANILIST_QUERY, "variables": {"ids": chunk}},
-                    headers={"Accept": "application/json"},
-                    timeout=TIMEOUT,
-                ) as response:
-                    if response.status != HTTPStatus.OK:
-                        raise AniListError(f"AniList answered HTTP {response.status}")
-                    body = await response.json(content_type=None)
-            except (ClientError, TimeoutError, ValueError) as err:
-                raise AniListError(str(err) or type(err).__name__) from err
-            if not isinstance(body, dict):
-                raise AniListError("AniList sent an unexpected answer")
-            if body.get("errors"):
-                raise AniListError(f"AniList returned errors: {body['errors']}")
-            data = body.get("data")
-            page = data.get("Page") if isinstance(data, dict) else None
-            media_list = page.get("media") if isinstance(page, dict) else None
+            page = await self._async_page(ANILIST_QUERY, {"ids": chunk})
+            media_list = page.get("media")
             for media in media_list or []:
                 if not isinstance(media, dict):
                     continue

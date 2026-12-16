@@ -119,6 +119,32 @@
     { id: 1706, title: 'JoJo no Kimyou na Bouken Part 7: Steel Ball Run', status: 'plan_to_read', chapters: 0, total_chapters: 96, volumes: 0, total_volumes: 24, score: null },
     { id: 656, title: 'Vagabond', status: 'on_hold', chapters: 120, total_chapters: 327, volumes: 13, total_volumes: 37, score: 9 },
   ].map((m) => ({ ...m, url: `https://myanimelist.net/manga/${m.id}`, picture: null, rereading: false, media_type: 'manga', publishing: 'finished' }));
+  others[0].streaming = [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/series/vinland' }, { site: 'Netflix', url: 'https://www.netflix.com/title/1' }];
+  others.push({ id: 52807, title: 'Nog niet uitgezonden', status: 'plan_to_watch', watched: 0, total: null, media_type: 'tv', score: null,
+    url: 'https://myanimelist.net/anime/52807', picture: null, rewatching: false, airing: 'not_yet_aired' });
+  const inDays = (n) => new Date(now + n * D).toISOString().slice(0, 10);
+  const newSeasons = [
+    { id: 70001, title: 'Steins;Gate 2', picture: cover('1935/127974'), url: 'https://myanimelist.net/anime/70001', media_type: 'tv', airing: 'not_yet_aired',
+      start: inDays(24), season: 'winter 2027', episodes: null, prequel_id: 9253, prequel_title: 'Steins;Gate', status: null, watched: null, rewatching: false },
+    { id: 70002, title: 'Fullmetal Alchemist: de film', picture: null, url: 'https://myanimelist.net/anime/70002', media_type: 'movie', airing: 'not_yet_aired',
+      start: null, season: 'spring 2027', episodes: 1, prequel_id: 5114, prequel_title: 'Fullmetal Alchemist: Brotherhood', status: 'plan_to_watch', watched: 0, rewatching: false },
+    { id: 70003, title: 'Een vervolg dat al loopt', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/70003', media_type: 'tv', airing: 'currently_airing',
+      start: inDays(-20), season: 'fall 2026', episodes: 12, prequel_id: 9253, prequel_title: 'Steins;Gate', status: null, watched: null, rewatching: false },
+  ];
+  const catalog = [
+    { id: 52991, title: 'Sousou no Frieren', media_type: 'tv', total: 28, mean: 9.3, season: 'fall 2023', picture: cover('1015/138006') },
+    { id: 59978, title: 'Sousou no Frieren 2nd Season', media_type: 'tv', total: null, mean: null, season: 'winter 2026', picture: null },
+    { id: 37521, title: 'Vinland Saga', media_type: 'tv', total: 24, mean: 8.76, season: 'summer 2019', picture: null },
+    { id: 9253, title: 'Steins;Gate', media_type: 'tv', total: 24, mean: 9.07, season: 'spring 2011', picture: null },
+  ].map((a) => ({ ...a, url: `https://myanimelist.net/anime/${a.id}`, airing: 'finished_airing', watched: 0, rewatching: false, streaming: [] }));
+  const mangaCatalog = [
+    { id: 126287, title: 'Sousou no Frieren', media_type: 'manga', total_chapters: null, mean: 8.9, picture: null },
+    { id: 1706, title: 'JoJo no Kimyou na Bouken Part 7: Steel Ball Run', media_type: 'manga', total_chapters: 96, mean: 9.3, picture: null },
+  ].map((m) => ({ ...m, url: `https://myanimelist.net/manga/${m.id}`, chapters: 0, volumes: 0, rereading: false, publishing: 'finished' }));
+  const suggestions = [
+    { id: 40028, title: 'Shingeki no Kyojin: The Final Season', media_type: 'tv', total: 16, mean: 8.8, season: 'winter 2021', picture: cover('1000/110531') },
+    { id: 47917, title: 'Bocchi the Rock!', media_type: 'tv', total: 12, mean: 8.8, season: 'fall 2022', picture: null },
+  ].map((a) => ({ ...a, url: `https://myanimelist.net/anime/${a.id}`, airing: 'finished_airing', status: null, score: null, watched: 0, rewatching: false, streaming: [] }));
   const allAnime = () => [...watching, ...others];
   const allManga = () => [...manga, ...moreManga];
   const shownUnder = (e, s) => (e.status === 'completed' && (e.rewatching || e.rereading) ? s === 'watching' || s === 'reading' : e.status === s);
@@ -150,6 +176,12 @@
     add('plan_to_read', 'sensor.anime_tracker_plan_to_read', allManga().filter((e) => shownUnder(e, 'plan_to_read')).length);
     add('season', 'sensor.anime_tracker_dit_seizoen', 'winter 2027', {
       season: 'winter', year: 2027, url: 'https://myanimelist.net/anime/season/2027/winter', items: empty ? [] : season, config_entry_id: 'abc' });
+    for (const item of newSeasons) {
+      const mine = allAnime().find((a) => a.id === item.id);
+      item.status = mine ? mine.status : null;
+    }
+    const shownNew = newSeasons.filter((item) => !item.status || item.status === 'plan_to_watch');
+    add('new_seasons', 'sensor.anime_tracker_nieuwe_seizoenen', shownNew.length, { items: empty ? [] : shownNew, config_entry_id: 'abc' });
   }
 
   function hass() {
@@ -161,6 +193,25 @@
       async callService(domain, service, data, target, notify, returnResponse) {
         console.log('callService', domain, service, JSON.stringify(data));
         await new Promise((r) => setTimeout(r, 500));
+        if (service === 'search') {
+          if (/fout/i.test(data.query)) throw new Error('MyAnimeList cannot be reached');
+          const q = data.query.toLowerCase();
+          if (data.media === 'manga') {
+            const items = mangaCatalog.filter((m) => m.title.toLowerCase().includes(q)).map((m) => {
+              const mine = allManga().find((b) => b.id === m.id);
+              return mine ? { ...m, ...mine, mean: m.mean } : { ...m, status: null, score: null };
+            });
+            return { context: {}, response: { media: 'manga', query: data.query, items } };
+          }
+          const items = catalog.filter((a) => a.title.toLowerCase().includes(q)).map((a) => {
+            const mine = allAnime().find((b) => b.id === a.id);
+            return mine ? { ...a, ...mine, mean: a.mean, season: a.season } : { ...a, status: null, score: null };
+          });
+          return { context: {}, response: { media: 'anime', query: data.query, items } };
+        }
+        if (service === 'get_suggestions') {
+          return { context: {}, response: { items: suggestions.filter((a) => !allAnime().some((b) => b.id === a.id)) } };
+        }
         if (service === 'get_list') {
           const pool = data.media === 'manga' ? allManga() : allAnime();
           const statuses = data.media === 'manga'
@@ -170,7 +221,12 @@
             items: pool.filter((e) => shownUnder(e, data.status)) } };
         }
         if (service === 'add_chapter' || service === 'set_manga_list_status') {
-          const book = allManga().find((m) => m.id === data.manga_id);
+          let book = allManga().find((m) => m.id === data.manga_id);
+          if (!book) {
+            const found = mangaCatalog.find((m) => m.id === data.manga_id);
+            book = { ...found, status: 'plan_to_read', score: null };
+            moreManga.push(book);
+          }
           if (service === 'add_chapter') {
             book.chapters += data.count;
             if (book.total_chapters && book.chapters >= book.total_chapters) { book.status = 'completed'; book.rereading = false; }
@@ -187,10 +243,10 @@
           return { context: {}, response: { manga_id: book.id, status: book.status, chapters: book.chapters, score: book.score || 0 } };
         }
         let item = allAnime().find((w) => w.id === data.anime_id);
-        const tile = season.find((a) => a.id === data.anime_id);
+        const tile = [...season, ...newSeasons, ...catalog, ...suggestions].find((a) => a.id === data.anime_id);
         if (!item && tile) {
           item = { id: tile.id, title: tile.title, picture: tile.picture, url: tile.url, status: 'plan_to_watch', rewatching: false,
-            airing: tile.airing, media_type: tile.media_type, watched: 0, total: tile.episodes, aired: null, behind: null, score: null, streaming: [] };
+            airing: tile.airing, media_type: tile.media_type, watched: 0, total: tile.episodes ?? tile.total, aired: null, behind: null, score: null, streaming: [] };
           others.push(item);
         }
         if (service === 'add_episode') {

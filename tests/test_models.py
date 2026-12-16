@@ -539,5 +539,195 @@ class WatchedButtonTests(unittest.TestCase):
         self.assertEqual(update["finish_date"], TODAY)
 
 
+class StreamingOrderTests(unittest.TestCase):
+    LINKS = (
+        ("Hulu", "https://www.hulu.com/one"),
+        ("Netflix", "https://www.netflix.com/title/1"),
+        ("Crunchyroll", "https://www.crunchyroll.com/one"),
+        ("YouTube", "https://www.youtube.com/one"),
+    )
+
+    def test_http_links_are_made_https(self):
+        media = ScheduleTests.media()
+        media["externalLinks"] = [
+            {"site": "Crunchyroll", "url": "http://www.crunchyroll.com/one-piece", "type": "STREAMING"},
+            {"site": "Netflix", "url": "https://www.netflix.com/title/1", "type": "STREAMING"},
+            {"site": "Odd", "url": "ftp://example.com/x", "type": "STREAMING"},
+        ]
+        _, schedule = m.parse_anilist_media(media)
+        self.assertEqual(
+            schedule.streaming,
+            (("Crunchyroll", "https://www.crunchyroll.com/one-piece"), ("Netflix", "https://www.netflix.com/title/1")),
+        )
+        self.assertIsNone(m.secure_url("https://"))
+        self.assertIsNone(m.secure_url(None))
+
+    def test_preferred_first_and_us_only_last(self):
+        ordered = m.order_streaming(self.LINKS, "crunchyroll", m.US_ONLY_SITES)
+        self.assertEqual([site for site, _ in ordered], ["Crunchyroll", "Netflix", "YouTube", "Hulu"])
+
+    def test_without_preference_keeps_order(self):
+        self.assertEqual(m.order_streaming(self.LINKS), self.LINKS)
+        self.assertEqual(m.order_streaming(self.LINKS, "Not there"), self.LINKS)
+
+    def test_apply_orders_links(self):
+        schedule = m.Schedule(streaming=self.LINKS)
+        item = entry(list_status="watching", airing_status="finished_airing")
+        m.apply_schedules([item], {1: schedule}, NOW, streaming_first="Crunchyroll", streaming_last={"Hulu"})
+        self.assertEqual(item.streaming[0][0], "Crunchyroll")
+        self.assertEqual(m.card_item(item, False)["streaming"][0]["site"], "Crunchyroll")
+
+
+class SearchItemTests(unittest.TestCase):
+    def test_not_on_list(self):
+        found = entry(id=5, title="Found", on_list=False, list_status="watching", score=0, mean=8.1, num_episodes=24)
+        item = m.search_item(found, False)
+        self.assertIsNone(item["status"])
+        self.assertIsNone(item["score"])
+        self.assertEqual(item["mean"], 8.1)
+        self.assertEqual(item["total"], 24)
+
+    def test_on_list(self):
+        mine = entry(id=5, title="Mine", list_status="completed", score=9)
+        item = m.search_item(mine, False)
+        self.assertEqual((item["status"], item["score"]), ("completed", 9))
+
+
+def upcoming(**kwargs):
+    values = {
+        "idMal": 100,
+        "title": {"romaji": "Show Season 2", "english": "Show 2"},
+        "format": "TV",
+        "status": "NOT_YET_RELEASED",
+        "season": "WINTER",
+        "seasonYear": 2027,
+        "startDate": {"year": 2027, "month": 1, "day": 9},
+        "episodes": None,
+        "coverImage": {"large": "http://img.example/2.jpg"},
+        "relations": {
+            "edges": [
+                {"relationType": "PREQUEL", "node": {"idMal": 1, "type": "ANIME"}},
+                {"relationType": "ADAPTATION", "node": {"idMal": 7, "type": "MANGA"}},
+                {"relationType": "PREQUEL", "node": {"idMal": 8, "type": "MANGA"}},
+            ]
+        },
+    }
+    values.update(kwargs)
+    return m.parse_anilist_upcoming(values)
+
+
+class NewSeasonTests(unittest.TestCase):
+    def test_parse(self):
+        anime = upcoming()
+        self.assertEqual(anime.id, 100)
+        self.assertEqual(anime.title, "Show Season 2")
+        self.assertEqual(anime.display_title(True), "Show 2")
+        self.assertEqual(anime.media_type, "tv")
+        self.assertEqual(anime.airing_status, "not_yet_aired")
+        self.assertEqual(anime.start.isoformat(), "2027-01-09")
+        self.assertEqual(anime.season, "winter 2027")
+        self.assertEqual(anime.picture, "https://img.example/2.jpg")
+        self.assertEqual(anime.prequels, (1,))
+        self.assertIsNone(m.parse_anilist_upcoming({"idMal": None}))
+        self.assertIsNone(upcoming(startDate={"year": 2027, "month": None, "day": None}).start)
+
+    def test_seasons_ahead(self):
+        self.assertEqual(
+            m.seasons_ahead(2026, "fall", 3), [(2026, "fall"), (2027, "winter"), (2027, "spring")]
+        )
+
+    def test_only_sequels_of_what_you_watched(self):
+        entries = {
+            1: entry(id=1, title="Show", list_status="completed"),
+            2: entry(id=2, title="Dropped show", list_status="dropped"),
+            3: entry(id=3, title="Planned show", list_status="plan_to_watch"),
+            4: entry(id=4, title="Watching show", list_status="watching"),
+        }
+        coming = [
+            upcoming(),
+            upcoming(idMal=200, relations={"edges": [{"relationType": "PREQUEL", "node": {"idMal": 2}}]}),
+            upcoming(idMal=300, relations={"edges": [{"relationType": "PREQUEL", "node": {"idMal": 3}}]}),
+            upcoming(idMal=400, startDate={"year": 2026, "month": 10, "day": 1},
+                     relations={"edges": [{"relationType": "PREQUEL", "node": {"idMal": 4}}]}),
+            upcoming(idMal=500, relations={"edges": [{"relationType": "SEQUEL", "node": {"idMal": 1}}]}),
+        ]
+        found = m.find_new_seasons(coming, entries)
+        self.assertEqual([item.anime.id for item in found], [400, 100])  # earliest start first
+        self.assertEqual(found[1].prequel.id, 1)
+
+    def test_on_list_already(self):
+        entries = {1: entry(id=1, list_status="completed")}
+        planned = dict(entries)
+        planned[100] = entry(id=100, list_status="plan_to_watch")
+        found = m.find_new_seasons([upcoming()], planned)
+        self.assertEqual(m.new_season_item(found[0], False)["status"], "plan_to_watch")
+        watching = dict(entries)
+        watching[100] = entry(id=100, list_status="watching")
+        self.assertEqual(m.find_new_seasons([upcoming()], watching), [])
+
+    def test_texts(self):
+        found = m.find_new_seasons([upcoming()], {1: entry(id=1, title="Show", list_status="completed")})
+        today = m.date(2026, 12, 16)
+        self.assertEqual(m.new_season_text(found[0], False, today), "Show Season 2 starts Jan 9, 2027. You watched Show.")
+        airing = m.find_new_seasons(
+            [upcoming(status="RELEASING", startDate={})], {1: entry(id=1, title="Show", list_status="completed")}
+        )
+        self.assertEqual(m.new_season_text(airing[0], True, today), "Show 2 is airing now. You watched Show.")
+        many = found * 6
+        self.assertEqual(m.new_seasons_text(many, False).split(":")[0], "6 new seasons of anime you watched")
+        self.assertTrue(m.new_seasons_text(many, False).endswith("and 2 more."))
+
+    def test_plan_action(self):
+        action = m.plan_action("entry_1", 100)
+        self.assertEqual(m.parse_plan_action(action), ("entry_1", 100))
+        for other in (None, "ANIME_TRACKER_PLAN_x", "ANIME_TRACKER_PLAN_x_0", "ANIME_TRACKER_WATCHED_x_1_2"):
+            self.assertIsNone(m.parse_plan_action(other), other)
+
+
+class WeekTests(unittest.TestCase):
+    def test_summary(self):
+        before = [
+            entry(id=1, title="Long", list_status="watching", episodes_watched=3, num_episodes=24, episode_minutes=24),
+            entry(id=2, title="Short", list_status="watching", episodes_watched=1, episode_minutes=12),
+        ]
+        manga = [m.MangaEntry(id=9, title="Book", list_status="reading", chapters_read=10)]
+        snapshot = m.week_snapshot(before, manga, m.date(2026, 12, 13))
+        after = [
+            entry(id=1, title="Long", list_status="watching", episodes_watched=8, num_episodes=24, episode_minutes=24),
+            entry(id=2, title="Short", list_status="watching", episodes_watched=2, episode_minutes=12),
+            # Added this week but finished long ago: does not count.
+            entry(id=3, title="Old", list_status="completed", episodes_watched=50, start_date="2019-01-01"),
+            # Started this week: counts from zero.
+            entry(id=4, title="New", list_status="watching", episodes_watched=2, episode_minutes=24, start_date="2026-12-14"),
+        ]
+        manga_after = [m.MangaEntry(id=9, title="Book", list_status="reading", chapters_read=14)]
+        summary = m.week_summary(snapshot, after, manga_after, False)
+        self.assertEqual(summary.episodes, 8)
+        self.assertEqual(summary.minutes, 5 * 24 + 12 + 2 * 24)
+        self.assertEqual(summary.chapters, 4)
+        self.assertEqual(summary.top, [("Long", 5), ("New", 2), ("Short", 1)])
+        message = m.week_message(summary, m.date(2026, 12, 13), m.date(2026, 12, 20))
+        self.assertEqual(message["title"], "Your anime week")
+        self.assertEqual(
+            message["message"],
+            "8 episodes watched (3.0 hours). Most: Long (5), New (2), Short (1). 4 manga chapters read.",
+        )
+
+    def test_one_show_and_nothing(self):
+        summary = m.WeekSummary(episodes=1, minutes=24, top=[("Only", 1)])
+        message = m.week_message(summary, m.date(2026, 12, 13), m.date(2026, 12, 20))
+        self.assertEqual(message["message"], "1 episode of Only watched (24 min).")
+        self.assertIsNone(m.week_message(m.WeekSummary(), m.date(2026, 12, 13), m.date(2026, 12, 20)))
+        longer = m.week_message(summary, m.date(2026, 11, 1), m.date(2026, 12, 20))
+        self.assertEqual(longer["title"], "Your anime since Nov 1")
+
+    def test_rewatch_counts(self):
+        show = entry(id=1, list_status="completed", episodes_watched=12, num_episodes=12)
+        snapshot = m.week_snapshot([show], None, m.date(2026, 12, 13))
+        rewatched = entry(id=1, list_status="watching", is_rewatching=True, episodes_watched=2,
+                          times_rewatched=1, num_episodes=12)
+        self.assertEqual(m.week_summary(snapshot, [rewatched], None, False).episodes, 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

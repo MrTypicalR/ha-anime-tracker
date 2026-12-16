@@ -14,9 +14,9 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .api import AniListClient, MyAnimeListClient
-from .const import CARD_FILENAME, CONF_USE_ANILIST, DOMAIN, FRONTEND_URL_BASE
+from .const import CARD_FILENAME, CONF_NEW_SEASONS, CONF_USE_ANILIST, DOMAIN, FRONTEND_URL_BASE
 from .coordinator import MyAnimeListConfigEntry, MyAnimeListCoordinator
-from .notifier import EpisodeNotifier
+from .notifier import Notifier, account_store
 from .services import async_setup_services
 
 PLATFORMS: list[Platform] = [Platform.CALENDAR, Platform.EVENT, Platform.SENSOR]
@@ -47,17 +47,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) 
 
     session = async_get_clientsession(hass)
     anilist = AniListClient(session) if entry.options.get(CONF_USE_ANILIST, True) else None
-    coordinator = MyAnimeListCoordinator(hass, entry, MyAnimeListClient(session, access_token), anilist)
+    # New seasons ask AniList for whole seasons only, so they work without the AniList schedules too.
+    seasons_client = (anilist or AniListClient(session)) if entry.options.get(CONF_NEW_SEASONS, True) else None
+    coordinator = MyAnimeListCoordinator(
+        hass, entry, MyAnimeListClient(session, access_token), anilist, seasons_client
+    )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.cancel_tick)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    notifier = EpisodeNotifier(hass, coordinator)
-    entry.async_on_unload(notifier.async_listen_actions())
-    if (stop_notifier := notifier.async_start()) is not None:
-        entry.async_on_unload(stop_notifier)
+    notifier = Notifier(hass, coordinator)
+    for stop in await notifier.async_setup():
+        entry.async_on_unload(stop)
 
     # Token refreshes update the entry too; reload only when the options change.
     options = dict(entry.options)
@@ -73,3 +76,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) 
 async def async_unload_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) -> bool:
     """Unload a MyAnimeList account."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: MyAnimeListConfigEntry) -> None:
+    """Remove what the messages kept (new seasons sent, start of the week)."""
+    await account_store(hass, entry.entry_id).async_remove()
+    hass.data.get(f"{DOMAIN}_stores", {}).pop(entry.entry_id, None)

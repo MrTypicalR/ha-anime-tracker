@@ -14,7 +14,7 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -105,6 +105,31 @@ const STRINGS = {
     rate_change_label: 'Change the score of {title}',
     rated_toast: '{title}: score {n}',
     rate_cleared: '{title}: score removed',
+    new_seasons: 'New seasons',
+    cfg_show_new_seasons: 'New seasons',
+    starts: 'Starts {date}',
+    airing: 'Airing',
+    released: 'Out now',
+    after: 'Continues {title}',
+    search: 'Search',
+    search_label: 'Search anime or manga',
+    search_placeholder: 'Title…',
+    search_hint: 'Type at least 3 characters.',
+    searching: 'Searching…',
+    search_none: 'Nothing found for “{q}”.',
+    search_failed: 'Searching did not work. Try again.',
+    plan_read_label: 'Add {title} to Plan to read',
+    planned_read_toast: '{title} is on Plan to read',
+    close: 'Close',
+    pick: 'What to watch?',
+    pick_plan: 'Plan to watch',
+    pick_suggested: 'Suggested',
+    pick_another: 'Another one',
+    pick_start: 'Start watching',
+    pick_loading: 'Picking…',
+    pick_empty_plan: 'Nothing on Plan to watch that is already out.',
+    pick_empty_suggested: 'No suggestions for you yet.',
+    pick_failed: 'The tips could not be loaded.',
   },
   nl: {
     title: 'Anime',
@@ -193,6 +218,31 @@ const STRINGS = {
     rate_change_label: 'Cijfer van {title} wijzigen',
     rated_toast: '{title}: cijfer {n}',
     rate_cleared: '{title}: cijfer gewist',
+    new_seasons: 'Nieuwe seizoenen',
+    cfg_show_new_seasons: 'Nieuwe seizoenen',
+    starts: 'Start {date}',
+    airing: 'Wordt uitgezonden',
+    released: 'Nu te zien',
+    after: 'Vervolg op {title}',
+    search: 'Zoeken',
+    search_label: 'Anime of manga zoeken',
+    search_placeholder: 'Titel…',
+    search_hint: 'Typ minstens 3 tekens.',
+    searching: 'Zoeken…',
+    search_none: 'Niets gevonden voor “{q}”.',
+    search_failed: 'Zoeken lukte niet. Probeer het opnieuw.',
+    plan_read_label: 'Zet {title} op Wil ik lezen',
+    planned_read_toast: '{title} staat op Wil ik lezen',
+    close: 'Sluiten',
+    pick: 'Wat kijk ik nu?',
+    pick_plan: 'Wil ik zien',
+    pick_suggested: 'Aanraders',
+    pick_another: 'Andere tip',
+    pick_start: 'Ga kijken',
+    pick_loading: 'Even kiezen…',
+    pick_empty_plan: 'Niets op Wil ik zien dat al uit is.',
+    pick_empty_suggested: 'Nog geen aanraders voor je.',
+    pick_failed: 'De tips konden niet worden geladen.',
   },
 };
 
@@ -209,6 +259,13 @@ const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const httpsUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
 const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? ''));
+const shuffle = (list) => {
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+};
 const DAY = 864e5;
 // Number formats of the Home Assistant profile; 'language' follows the language, 'system' the browser.
 const NUMBER_LOCALES = { comma_decimal: 'en-US', decimal_comma: 'de-DE', space_comma: 'fr-FR' };
@@ -270,6 +327,16 @@ class Fmt {
     if (key === today) return this.t.Today;
     if (key === tomorrow) return this.t.Tomorrow;
     return this._date.format(date);
+  }
+
+  /* A calendar date (YYYY-MM-DD) such as "Jan 9", with the year when it is not this year. */
+  calendarDay(iso) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!match) return '';
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
+    const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+    if (Number(match[1]) !== new Date().getFullYear()) options.year = 'numeric';
+    return new Intl.DateTimeFormat(this.lang, options).format(date);
   }
 
   when(date) {
@@ -436,6 +503,36 @@ const CSS = `
     color: var(--primary-color); font-family: inherit; font-size: 14px; font-weight: 500; }
   .text-btn:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
   @media (prefers-reduced-motion: reduce) { .score-btn { transition: none; } }
+  .head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .icon-btn { width: 36px; height: 36px; flex: none; border-radius: 50%; border: none; cursor: pointer; display: grid; place-items: center;
+    background: var(--tracker-tile); color: var(--primary-text-color); }
+  .icon-btn ha-icon { --mdc-icon-size: 20px; }
+  .icon-btn:hover { color: var(--primary-color); }
+  .icon-btn:focus-visible, .fill-btn:focus-visible, .chip-btn:focus-visible, .search-input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  dialog.rate-dialog.wide { width: min(94vw, 520px); }
+  .panel { padding: 20px; display: flex; flex-direction: column; gap: 14px; outline: none; max-height: calc(100dvh - 48px); box-sizing: border-box; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .search-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 14px; border-radius: 12px; font: inherit; font-size: 16px;
+    border: 1px solid var(--divider-color); background: var(--tracker-tile); color: var(--primary-text-color); }
+  .search-input::placeholder { color: var(--secondary-text-color); }
+  .results { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 60px; max-height: min(60dvh, 520px);
+    overscroll-behavior: contain; }
+  .results .meta { row-gap: 6px; }
+  .chip-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid transparent; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-size: 12px;
+    font-weight: 600; white-space: nowrap; }
+  .chip-btn ha-icon { --mdc-icon-size: 16px; }
+  .chip-btn:disabled { opacity: 0.6; cursor: default; }
+  .pick-card { display: flex; gap: 14px; align-items: flex-start; min-height: 150px; }
+  .pick-cover { flex: none; width: 100px; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; background: var(--divider-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+  .pick-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pick-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .pick-title { color: var(--primary-text-color); font-size: 17px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+  .pick-title:hover { text-decoration: underline; }
+  .fill-btn { min-height: 36px; padding: 8px 16px; border: none; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 14px;
+    font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .fill-btn:disabled { opacity: 0.6; cursor: default; }
   .notice { font-size: 14px; padding: 10px 12px; border-radius: 12px; color: var(--primary-text-color);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
 `;
@@ -449,7 +546,25 @@ class AnimeTrackerCard extends HTMLElement {
     this._main = this.shadowRoot.querySelector('.main');
     this._dialog = this.shadowRoot.querySelector('dialog');
     this._dialog.addEventListener('close', () => {
+      // The close event comes a moment later; when the dialog was opened again meanwhile, keep what it shows.
+      if (this._dialog.open) return;
       this._rating = null;
+      this._panel = null;
+      clearTimeout(this._searchTimer);
+      this._dialog.classList.remove('wide');
+    });
+    // Searching: after a short pause in typing, or right away with Enter.
+    this._dialog.addEventListener('input', (event) => {
+      if (!event.target?.classList?.contains('search-input')) return;
+      clearTimeout(this._searchTimer);
+      const value = event.target.value;
+      this._searchTimer = setTimeout(() => this._search(value), 450);
+    });
+    this._dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.target?.classList?.contains('search-input')) return;
+      event.preventDefault();
+      clearTimeout(this._searchTimer);
+      this._search(event.target.value);
     });
     // A click on the dimmed backdrop closes the dialog; the content fills the dialog itself.
     this._dialog.addEventListener('click', (event) => {
@@ -459,11 +574,13 @@ class AnimeTrackerCard extends HTMLElement {
     this._dialog.addEventListener('focusin', (event) => this._hintScore(event));
     this._dialog.addEventListener('pointerleave', () => this._hintScore(null));
     this._rating = null;
+    this._panel = null;
     this._pending = new Set();
     this._signature = '';
     this._items = [];
     this._manga = [];
     this._season = [];
+    this._newSeasons = [];
     this._list = { media: 'anime', status: 'plan_to_watch', shown: 0, data: null, key: '', loading: '', failed: false };
     this.shadowRoot.addEventListener('click', (event) => this._onClick(event));
     this.shadowRoot.addEventListener('change', (event) => this._onChange(event));
@@ -497,6 +614,7 @@ class AnimeTrackerCard extends HTMLElement {
             { name: 'show_upcoming', default: true, selector: { boolean: {} } },
             { name: 'show_reading', default: true, selector: { boolean: {} } },
             { name: 'show_list', default: true, selector: { boolean: {} } },
+            { name: 'show_new_seasons', default: true, selector: { boolean: {} } },
             { name: 'show_season', default: true, selector: { boolean: {} } },
           ],
         },
@@ -516,6 +634,7 @@ class AnimeTrackerCard extends HTMLElement {
       show_upcoming: true,
       show_reading: true,
       show_list: true,
+      show_new_seasons: true,
       show_season: true,
       ...(config || {}),
     };
@@ -593,6 +712,7 @@ class AnimeTrackerCard extends HTMLElement {
       this._items = [];
       this._manga = [];
       this._season = [];
+      this._newSeasons = [];
       this._main.innerHTML = `<ha-card><div class="wrap"><div class="empty">${esc(t.not_found)}</div></div></ha-card>`;
       return;
     }
@@ -623,6 +743,8 @@ class AnimeTrackerCard extends HTMLElement {
       if (this._config.show_upcoming !== false) sections.push(this._upcoming(keys, fmt));
       if (this._config.show_reading !== false) sections.push(this._reading(keys, attrs, fmt));
       if (this._config.show_list !== false) sections.push(this._myList(keys, fmt));
+      if (this._config.show_new_seasons !== false) sections.push(this._newSeasonsSection(keys, fmt));
+      else this._newSeasons = [];
       if (this._config.show_season !== false) sections.push(this._seasonSection(keys, fmt));
     }
     this._main.innerHTML = `<ha-card><div class="wrap">${header}${sections.join('')}</div></ha-card>`;
@@ -803,17 +925,19 @@ class AnimeTrackerCard extends HTMLElement {
       </section>`;
   }
 
-  _tile(item, fmt) {
+  _tile(item, fmt, when = '') {
     const t = fmt.t;
     const id = Number(item.id);
     const url = httpsUrl(item.url);
     const picture = httpsUrl(item.picture);
     const type = item.media_type === 'movie' ? t.movie : String(item.media_type || '').replace('_', ' ').toUpperCase();
     const meta = [
+      when,
       Number(item.mean) > 0 ? `★ ${fmt.number(Number(item.mean), 2)}` : '',
       type,
       Number(item.episodes) > 0 && item.media_type !== 'movie' ? fill(t.eps, { n: Number(item.episodes) }) : '',
     ].filter(Boolean);
+    const hint = item.prequel_title ? fill(t.after, { title: item.prequel_title }) : '';
     const status = item.status ? this._statusSelect('anime', item, t, 'on-tile') : '';
     const pending = this._pending.has(`p${id}`);
     const label = fill(t.plan_label, { title: item.title });
@@ -831,9 +955,33 @@ class AnimeTrackerCard extends HTMLElement {
           ${status}
           ${action}
         </div>
-        <a class="tile-title" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+        <a class="tile-title" href="${esc(url)}" target="_blank" rel="noreferrer"${hint ? ` title="${esc(hint)}"` : ''}>${esc(item.title)}</a>
         ${meta.length ? `<div class="tile-meta">${esc(meta.join(' · '))}</div>` : ''}
       </div>`;
+  }
+
+  /* New seasons and sequels of anime you completed or are watching; hidden when there are none. */
+  _newSeasonsSection(keys, fmt) {
+    const t = fmt.t;
+    const state = keys.new_seasons && this._hass.states[keys.new_seasons];
+    const items = state && state.state !== 'unavailable' && Array.isArray(state.attributes?.items) ? state.attributes.items : [];
+    this._newSeasons = items;
+    if (!items.length) return '';
+    const max = Math.max(1, Number(this._config.season_items) || 12);
+    return `
+      <section>
+        <h2>${esc(t.new_seasons)}<span class="count">${esc(fmt.number(items.length, 0))}</span></h2>
+        <div class="season">${items.slice(0, max).map((item) => this._tile(item, fmt, this._startText(item, fmt))).join('')}</div>
+      </section>`;
+  }
+
+  _startText(item, fmt) {
+    const t = fmt.t;
+    if (item.start && item.start > fmt.dayKey(new Date())) return fill(t.starts, { date: fmt.calendarDay(item.start) });
+    if (item.airing === 'currently_airing') return t.airing;
+    if (item.airing === 'finished_airing') return t.released;
+    const [season, year] = String(item.season || '').split(' ');
+    return t.seasons[season] && year ? `${t.seasons[season]} ${year}` : '';
   }
 
   /* A picker for the list status. A rewatch or reread shows as Watching or Reading, as on MyAnimeList. */
@@ -894,7 +1042,11 @@ class AnimeTrackerCard extends HTMLElement {
     }
     return `
       <section>
-        <div class="list-head"><h2>${esc(t.my_list)}</h2>${media}</div>
+        <div class="list-head"><h2>${esc(t.my_list)}</h2><div class="head-actions">${media}<button class="icon-btn" data-action="open-pick" aria-label="${esc(
+          t.pick
+        )}" title="${esc(t.pick)}"><ha-icon icon="mdi:dice-5-outline"></ha-icon></button><button class="icon-btn" data-action="open-search" aria-label="${esc(
+          t.search_label
+        )}" title="${esc(t.search_label)}"><ha-icon icon="mdi:magnify"></ha-icon></button></div></div>
         <div class="tabs" role="group" aria-label="${esc(t.my_list)}">${tabs}</div>
         ${body}
       </section>`;
@@ -960,9 +1112,18 @@ class AnimeTrackerCard extends HTMLElement {
     }
   }
 
+  /* The anime or manga shown in the search or tip dialog. */
+  _panelItems(kind) {
+    const panel = this._panel;
+    if (!panel) return [];
+    if (panel.mode === 'search') return panel.media === kind && Array.isArray(panel.items) ? panel.items : [];
+    return kind === 'anime' && panel.current ? [panel.current] : [];
+  }
+
   _findItem(kind, id) {
-    const lists = kind === 'manga' ? [this._manga] : [this._items, this._season];
+    const lists = kind === 'manga' ? [this._manga] : [this._items, this._season, this._newSeasons];
     if (this._list.data?.media === kind && Array.isArray(this._list.data.items)) lists.push(this._list.data.items);
+    lists.push(this._panelItems(kind));
     for (const list of lists) {
       const item = list.find((entry) => Number(entry.id) === id);
       if (item) return item;
@@ -991,6 +1152,7 @@ class AnimeTrackerCard extends HTMLElement {
     if (again) data[manga ? 'is_rereading' : 'is_rewatching'] = false;
     this._pending.add(key);
     this._render(true);
+    this._renderResults();
     try {
       await this._hass.callService(DOMAIN, manga ? 'set_manga_list_status' : 'set_list_status', this._serviceData(data));
       const label = (manga ? t.status_manga : t.status_anime)[status] || status;
@@ -998,13 +1160,16 @@ class AnimeTrackerCard extends HTMLElement {
         text: t.undo,
         action: () => this._undoStatus(kind, id, before),
       });
-      if (status === 'completed' && before.status !== 'completed' && !(Number(item.score) > 0)) this._openRating(kind, item, true);
+      // The dialog keeps its own copy of what it shows.
+      for (const shown of this._panelItems(kind)) if (Number(shown.id) === id) shown.status = status;
+      if (!this._panel && status === 'completed' && before.status !== 'completed' && !(Number(item.score) > 0)) this._openRating(kind, item, true);
     } catch (err) {
       // Home Assistant shows the error itself; the picker goes back to the real status.
     } finally {
       this._pending.delete(key);
       this._list.key = '';
       this._render(true);
+      this._renderResults();
     }
   }
 
@@ -1132,8 +1297,38 @@ class AnimeTrackerCard extends HTMLElement {
       this._saveScore(Number(button.dataset.score));
       return;
     }
-    if (action === 'rate-later') {
+    if (action === 'rate-later' || action === 'dialog-close') {
       this._dialog.close();
+      return;
+    }
+    if (action === 'open-search' || action === 'open-pick') {
+      this._openPanel(action === 'open-search' ? 'search' : 'pick');
+      return;
+    }
+    if (action === 'search-media') {
+      const panel = this._panel;
+      if (panel?.mode === 'search' && button.dataset.media !== panel.media) {
+        const value = this._dialog.querySelector('.search-input')?.value || '';
+        Object.assign(panel, { media: button.dataset.media, items: null, query: '' });
+        this._renderPanel();
+        this._search(value);
+      }
+      return;
+    }
+    if (action === 'pick-source') {
+      if (this._panel?.mode === 'pick' && button.dataset.source !== this._panel.source) this._pickLoad(button.dataset.source);
+      return;
+    }
+    if (action === 'pick-next') {
+      this._pickNext();
+      return;
+    }
+    if (action === 'pick-set') {
+      this._pickSet(button.dataset.status);
+      return;
+    }
+    if (action === 'search-add') {
+      this._searchAdd(button.dataset.kind, Number(button.dataset.id));
       return;
     }
     const id = Number(button.dataset.id);
@@ -1223,7 +1418,7 @@ class AnimeTrackerCard extends HTMLElement {
   }
 
   async _plan(id) {
-    const item = this._season.find((entry) => Number(entry.id) === id);
+    const item = [...this._season, ...this._newSeasons].find((entry) => Number(entry.id) === id);
     if (!item || !this._hass || this._pending.has(`p${id}`)) return;
     const t = strings(this._hass.locale?.language);
     this._pending.add(`p${id}`);
@@ -1257,6 +1452,8 @@ class AnimeTrackerCard extends HTMLElement {
   /* The score dialog: after finishing an anime or manga, or from a Completed item under My list. */
   _openRating(kind, item, finished) {
     if (!this._hass) return;
+    this._panel = null;
+    this._dialog.classList.remove('wide');
     this._rating = {
       kind,
       id: Number(item.id),
@@ -1349,6 +1546,284 @@ class AnimeTrackerCard extends HTMLElement {
     }
   }
 
+  /* The search dialog and the "What to watch?" dialog share the dialog of the score. */
+  _openPanel(mode) {
+    if (!this._hass) return;
+    this._rating = null;
+    const mangaOn = Boolean(this._find()?.reading);
+    this._panel =
+      mode === 'search'
+        ? { mode, media: mangaOn && this._list.media === 'manga' ? 'manga' : 'anime', mangaOn, query: '', items: null, loading: false, failed: false, seq: 0 }
+        : { mode, source: 'plan', pool: [], queue: [], current: null, loading: false, failed: false, busy: false, seq: 0 };
+    this._dialog.classList.toggle('wide', mode === 'search');
+    this._renderPanel();
+    if (!this._dialog.open) {
+      try {
+        this._dialog.showModal();
+      } catch (err) {
+        this._dialog.show();
+      }
+    }
+    if (mode === 'search') this._dialog.querySelector('.search-input')?.focus();
+    else {
+      this._dialog.querySelector('.panel')?.focus();
+      this._pickLoad('plan');
+    }
+  }
+
+  _renderPanel() {
+    const panel = this._panel;
+    if (!panel) return;
+    const t = strings(this._hass?.locale?.language);
+    if (panel.mode === 'search') {
+      const input = this._dialog.querySelector('.search-input');
+      const value = input ? input.value : panel.query;
+      const media = panel.mangaOn
+        ? `<div class="media" role="group">${['anime', 'manga']
+            .map((m) => `<button data-action="search-media" data-media="${m}" aria-pressed="${m === panel.media}">${esc(t[m])}</button>`)
+            .join('')}</div>`
+        : '';
+      this._dialog.setAttribute('aria-label', t.search_label);
+      this._dialog.innerHTML = `
+        <div class="panel" tabindex="-1">
+          <div class="panel-head"><div class="rate-title">${esc(t.search)}</div>${media}</div>
+          <input class="search-input" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+            placeholder="${esc(t.search_placeholder)}" aria-label="${esc(t.search_label)}" value="${esc(value)}">
+          <div class="results" aria-live="polite"></div>
+          <div class="rate-actions"><button class="text-btn" data-action="dialog-close">${esc(t.close)}</button></div>
+        </div>`;
+      this._renderResults();
+      return;
+    }
+    this._dialog.setAttribute('aria-label', t.pick);
+    const sources = `<div class="media" role="group">${[
+      ['plan', t.pick_plan],
+      ['suggested', t.pick_suggested],
+    ]
+      .map(([source, label]) => `<button data-action="pick-source" data-source="${source}" aria-pressed="${source === panel.source}">${esc(label)}</button>`)
+      .join('')}</div>`;
+    const item = panel.current;
+    let body;
+    if (panel.loading) body = `<div class="empty">${esc(t.pick_loading)}</div>`;
+    else if (panel.failed) body = `<div class="empty">${esc(t.pick_failed)}</div>`;
+    else if (!item) body = `<div class="empty">${esc(panel.source === 'plan' ? t.pick_empty_plan : t.pick_empty_suggested)}</div>`;
+    else body = this._pickCard(item, t);
+    const busy = panel.busy ? 'disabled' : '';
+    const buttons =
+      item && !panel.loading
+        ? `${panel.pool.length > 1 ? `<button class="text-btn" data-action="pick-next" ${busy}>${esc(t.pick_another)}</button>` : ''}${
+            item.status ? '' : `<button class="text-btn" data-action="pick-set" data-status="plan_to_watch" ${busy}>${esc(t.plan)}</button>`
+          }<button class="fill-btn" data-action="pick-set" data-status="watching" ${busy}>${esc(t.pick_start)}</button>`
+        : '';
+    this._dialog.innerHTML = `
+      <div class="panel" tabindex="-1">
+        <div class="panel-head"><div class="rate-title">${esc(t.pick)}</div>${sources}</div>
+        ${body}
+        <div class="rate-actions"><button class="text-btn" data-action="dialog-close">${esc(t.close)}</button>${buttons}</div>
+      </div>`;
+    this._hideBrokenImages(this._dialog);
+  }
+
+  _pickCard(item, t) {
+    const fmt = this._fmt || new Fmt(this._hass);
+    const url = httpsUrl(item.url);
+    const picture = httpsUrl(item.picture);
+    const stream = (Array.isArray(item.streaming) ? item.streaming : []).find((link) => httpsUrl(link?.url));
+    return `
+      <div class="pick-card">
+        <a class="pick-cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
+          picture ? `<img src="${esc(picture)}" alt="" referrerpolicy="no-referrer">` : ''
+        }</a>
+        <div class="pick-body">
+          <a class="pick-title" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+          <div class="meta">${esc(this._animeFacts(item, fmt).join(' · '))}</div>
+          ${
+            stream
+              ? `<div class="meta"><a class="stream" href="${esc(httpsUrl(stream.url))}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${esc(
+                  stream.site
+                )}</a></div>`
+              : ''
+          }
+        </div>
+      </div>`;
+  }
+
+  /* Type, length, season and mean score of an anime, for the dialogs. */
+  _animeFacts(item, fmt) {
+    const t = fmt.t;
+    const type = item.media_type === 'movie' ? t.movie : String(item.media_type || '').replace('_', ' ').toUpperCase();
+    const [season, year] = String(item.season || '').split(' ');
+    return [
+      type,
+      Number(item.total) > 0 && item.media_type !== 'movie' ? fill(t.eps, { n: Number(item.total) }) : '',
+      t.seasons[season] && year ? `${t.seasons[season]} ${year}` : '',
+      Number(item.mean) > 0 ? `★ ${fmt.number(Number(item.mean), 2)}` : '',
+    ].filter(Boolean);
+  }
+
+  /* The results under the search field; drawn on their own, so the field keeps its focus and text. */
+  _renderResults() {
+    const panel = this._panel;
+    const box = panel?.mode === 'search' ? this._dialog.querySelector('.results') : null;
+    if (!box) return;
+    const t = strings(this._hass?.locale?.language);
+    const fmt = this._fmt || new Fmt(this._hass);
+    if (panel.loading) box.innerHTML = `<div class="empty">${esc(t.searching)}</div>`;
+    else if (panel.failed) box.innerHTML = `<div class="empty">${esc(t.search_failed)}</div>`;
+    else if (!panel.items || panel.query.length < 3) box.innerHTML = `<div class="empty">${esc(t.search_hint)}</div>`;
+    else if (!panel.items.length) box.innerHTML = `<div class="empty">${esc(fill(t.search_none, { q: panel.query }))}</div>`;
+    else box.innerHTML = panel.items.map((item) => this._resultItem(panel.media, item, fmt)).join('');
+    this._hideBrokenImages(box);
+  }
+
+  _resultItem(kind, item, fmt) {
+    const t = fmt.t;
+    const id = Number(item.id);
+    const url = httpsUrl(item.url);
+    const picture = httpsUrl(item.picture);
+    const facts =
+      kind === 'manga'
+        ? [
+            String(item.media_type || '').replace('_', ' ').toUpperCase(),
+            Number(item.total_chapters) > 0 ? fill(t.ch, { n: Number(item.total_chapters) }) : '',
+            Number(item.mean) > 0 ? `★ ${fmt.number(Number(item.mean), 2)}` : '',
+          ].filter(Boolean)
+        : this._animeFacts(item, fmt);
+    let action;
+    if (item.status) action = this._statusSelect(kind, item, t);
+    else {
+      const pending = this._pending.has(`s${kind}${id}`);
+      const label = fill(kind === 'manga' ? t.plan_read_label : t.plan_label, { title: item.title });
+      const text = kind === 'manga' ? t.status_manga.plan_to_read : t.plan;
+      action = `<button class="chip-btn" data-action="search-add" data-kind="${kind}" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(
+        label
+      )}">${pending ? '<span class="spin"></span>' : '<ha-icon icon="mdi:bookmark-plus-outline"></ha-icon>'}${esc(text)}</button>`;
+    }
+    return `
+      <div class="item">
+        <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
+          picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
+        }</a>
+        <div class="body">
+          <a class="name" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+          ${facts.length ? `<div class="meta">${esc(facts.join(' · '))}</div>` : ''}
+          <div class="meta">${action}</div>
+        </div>
+      </div>`;
+  }
+
+  async _search(raw) {
+    const panel = this._panel;
+    if (!panel || panel.mode !== 'search' || !this._hass) return;
+    const query = String(raw || '').trim();
+    // The same text again (Enter after the pause) does not search twice.
+    if (query === panel.query && (panel.items || panel.loading)) return;
+    panel.query = query;
+    const seq = (panel.seq += 1);
+    if (query.length < 3) {
+      Object.assign(panel, { items: null, loading: false, failed: false });
+      this._renderResults();
+      return;
+    }
+    Object.assign(panel, { loading: true, failed: false });
+    this._renderResults();
+    try {
+      const result = await this._hass.callService(DOMAIN, 'search', this._serviceData({ media: panel.media, query }), undefined, false, true);
+      if (this._panel !== panel || panel.seq !== seq) return;
+      panel.items = Array.isArray(result?.response?.items) ? result.response.items : [];
+    } catch (err) {
+      if (this._panel !== panel || panel.seq !== seq) return;
+      Object.assign(panel, { items: null, failed: true });
+    }
+    panel.loading = false;
+    this._renderResults();
+  }
+
+  async _searchAdd(kind, id) {
+    const panel = this._panel;
+    const item = this._panelItems(kind).find((entry) => Number(entry.id) === id);
+    const key = `s${kind}${id}`;
+    if (!item || !this._hass || this._pending.has(key)) return;
+    const t = strings(this._hass.locale?.language);
+    const manga = kind === 'manga';
+    const status = manga ? 'plan_to_read' : 'plan_to_watch';
+    this._pending.add(key);
+    this._renderResults();
+    try {
+      await this._hass.callService(
+        DOMAIN,
+        manga ? 'set_manga_list_status' : 'set_list_status',
+        this._serviceData(manga ? { manga_id: id, status } : { anime_id: id, status })
+      );
+      item.status = status;
+      this._toast(fill(manga ? t.planned_read_toast : t.planned_toast, { title: item.title }));
+    } catch (err) {
+      // Home Assistant shows the error itself.
+    } finally {
+      this._pending.delete(key);
+      this._list.key = '';
+      this._render(true);
+      if (this._panel === panel) this._renderResults();
+    }
+  }
+
+  /* "What to watch?": a random anime from Plan to watch (only what is already out) or from the suggestions. */
+  async _pickLoad(source) {
+    const panel = this._panel;
+    if (!panel || panel.mode !== 'pick' || !this._hass) return;
+    const seq = (panel.seq += 1);
+    Object.assign(panel, { source, loading: true, failed: false, busy: false, current: null, pool: [], queue: [] });
+    this._renderPanel();
+    try {
+      const result =
+        source === 'plan'
+          ? await this._hass.callService(DOMAIN, 'get_list', this._serviceData({ media: 'anime', status: 'plan_to_watch' }), undefined, false, true)
+          : await this._hass.callService(DOMAIN, 'get_suggestions', this._serviceData({}), undefined, false, true);
+      if (this._panel !== panel || panel.seq !== seq) return;
+      let items = Array.isArray(result?.response?.items) ? result.response.items : [];
+      if (source === 'plan') items = items.filter((item) => item.airing !== 'not_yet_aired');
+      panel.pool = items;
+      panel.queue = shuffle(items.slice());
+      panel.current = panel.queue.shift() || null;
+    } catch (err) {
+      if (this._panel !== panel || panel.seq !== seq) return;
+      panel.failed = true;
+    }
+    panel.loading = false;
+    this._renderPanel();
+  }
+
+  _pickNext() {
+    const panel = this._panel;
+    if (!panel || panel.mode !== 'pick' || panel.pool.length < 2 || panel.busy) return;
+    // Every tip once before any comes back; never the same one twice in a row.
+    if (!panel.queue.length) panel.queue = shuffle(panel.pool.filter((item) => item !== panel.current));
+    panel.current = panel.queue.shift();
+    this._renderPanel();
+  }
+
+  async _pickSet(status) {
+    const panel = this._panel;
+    const item = panel?.current;
+    if (!item || panel.busy || !this._hass) return;
+    const t = strings(this._hass.locale?.language);
+    panel.busy = true;
+    this._renderPanel();
+    try {
+      await this._hass.callService(DOMAIN, 'set_list_status', this._serviceData({ anime_id: Number(item.id), status }));
+      this._toast(fill(t.status_toast, { title: item.title, status: t.status_anime[status] || status }));
+      if (this._panel === panel) this._dialog.close();
+      this._list.key = '';
+      this._render(true);
+    } catch (err) {
+      // Home Assistant shows the error itself; the dialog stays open to try again.
+      if (this._panel === panel) {
+        panel.busy = false;
+        this._renderPanel();
+      }
+    }
+  }
+
   _toast(message, action) {
     this.dispatchEvent(
       new CustomEvent('hass-notification', {
@@ -1366,7 +1841,7 @@ if (!customElements.get('anime-tracker-card')) {
   window.customCards.push({
     type: 'anime-tracker-card',
     name: 'Anime Tracker',
-    description: 'Your MyAnimeList lists: what you watch and read, with progress, +1 buttons and the list status, upcoming broadcasts, this season and statistics.',
+    description: 'Your MyAnimeList lists: what you watch and read, with progress, +1 buttons and the list status, search, a random tip, upcoming broadcasts, new seasons, this season and statistics.',
     preview: true,
   });
   console.info(`%c ANIME-TRACKER-CARD %c ${VERSION} `, 'color:#fff;background:#455a64;font-weight:700', 'color:#455a64;background:#fff');

@@ -28,23 +28,33 @@ from .api import (
 from .const import (
     CONF_ENGLISH_TITLES,
     CONF_MANGA,
+    CONF_NEW_SEASONS,
     CONF_SCAN_INTERVAL,
     CONF_SEASON,
+    CONF_STREAMING_FIRST,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_STREAMING_FIRST,
     DOMAIN,
+    NEW_SEASONS_AHEAD,
+    NEW_SEASONS_REFRESH,
     SCHEDULE_REFRESH,
     SEASON_REFRESH,
 )
 from .models import (
     COMPLETED,
+    US_ONLY_SITES,
     AnimeEntry,
     MangaEntry,
+    NewSeason,
     Schedule,
+    UpcomingAnime,
     UserInfo,
     apply_list_status,
     apply_manga_list_status,
     apply_schedules,
+    find_new_seasons,
     season_of,
+    seasons_ahead,
     wants_anilist,
 )
 
@@ -73,6 +83,8 @@ class MyAnimeListData:
     new_episodes: tuple[NewEpisode, ...] = ()
     manga: dict[int, MangaEntry] | None = None
     season: SeasonAnime | None = None
+    # None when new seasons are switched off.
+    new_seasons: tuple[NewSeason, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +111,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         entry: MyAnimeListConfigEntry,
         client: MyAnimeListClient,
         anilist: AniListClient | None,
+        seasons_client: AniListClient | None = None,
     ) -> None:
         """Set up the coordinator with the interval from the options."""
         minutes = int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
@@ -112,6 +125,10 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         self.client = client
         self.update_lock = asyncio.Lock()
         self._anilist = anilist
+        self._seasons_client = seasons_client
+        self._upcoming: tuple[UpcomingAnime, ...] = ()
+        self._upcoming_key: tuple[int, str] | None = None
+        self._upcoming_fetched: datetime | None = None
         self._schedules: dict[int, Schedule] = {}
         self._schedule_ids: frozenset[int] = frozenset()
         self._schedules_fetched: datetime | None = None
@@ -129,6 +146,37 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
     def season_enabled(self) -> bool:
         """Whether the anime of this season are fetched."""
         return bool(self.config_entry.options.get(CONF_SEASON, True))
+
+    @property
+    def new_seasons_enabled(self) -> bool:
+        """Whether new seasons of anime you watched are looked up on AniList."""
+        return bool(self.config_entry.options.get(CONF_NEW_SEASONS, True)) and self._seasons_client is not None
+
+    @property
+    def streaming_first(self) -> str:
+        """The streaming service whose link comes first."""
+        return str(self.config_entry.options.get(CONF_STREAMING_FIRST, DEFAULT_STREAMING_FIRST) or "").strip()
+
+    @property
+    def streaming_last(self) -> frozenset[str]:
+        """Streaming services that go last: those only in the United States, unless Home Assistant is there."""
+        country = self.hass.config.country
+        return US_ONLY_SITES if country and country != "US" else frozenset()
+
+    def _apply_schedules(self, entries: list[AnimeEntry], now: datetime) -> None:
+        apply_schedules(
+            entries,
+            self._schedules,
+            now,
+            streaming_first=self.streaming_first,
+            streaming_last=self.streaming_last,
+        )
+
+    def _new_seasons(self, entries: dict[int, AnimeEntry]) -> tuple[NewSeason, ...] | None:
+        # None until AniList answered once, so an outage at start-up does not look like "no new seasons".
+        if not self.new_seasons_enabled or self._upcoming_fetched is None:
+            return None
+        return tuple(find_new_seasons(self._upcoming, entries))
 
     @property
     def prefer_english(self) -> bool:
@@ -151,16 +199,20 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         manga = await self._async_fetch_manga() if self.manga_enabled else None
         season = await self._async_fetch_season(now) if self.season_enabled else None
         await self._async_refresh_schedules(entries, now)
-        apply_schedules(entries, self._schedules, now)
+        if self.new_seasons_enabled:
+            await self._async_fetch_upcoming(now)
+        self._apply_schedules(entries, now)
         new_episodes = self._detect_new_episodes(entries)
         self._schedule_tick(entries, now)
+        by_id = {entry.id: entry for entry in entries}
         return MyAnimeListData(
             user=user,
-            entries={entry.id: entry for entry in entries},
+            entries=by_id,
             updated_at=now,
             new_episodes=new_episodes,
             manga=manga,
             season=season,
+            new_seasons=self._new_seasons(by_id),
         )
 
     def _report(self, part: str, err: Exception | None) -> None:
@@ -203,6 +255,31 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             return known
         self._report("anime of this season", None)
         return SeasonAnime(year, season, tuple(entries), now)
+
+    async def _async_fetch_upcoming(self, now: datetime) -> None:
+        """The anime of this season and the next ones, from AniList, twice a day."""
+        if self._seasons_client is None:
+            return
+        year, season = season_of(dt_util.as_local(now).date())
+        if (
+            self._upcoming_key == (year, season)
+            and self._upcoming_fetched is not None
+            and now - self._upcoming_fetched < NEW_SEASONS_REFRESH
+        ):
+            return
+        found: list[UpcomingAnime] = []
+        try:
+            for ahead_year, ahead_season in seasons_ahead(year, season, NEW_SEASONS_AHEAD):
+                found.extend(await self._seasons_client.async_get_season_anime(ahead_year, ahead_season))
+        except AniListError as err:
+            if "new seasons" not in self._failing:
+                _LOGGER.warning("Could not fetch the coming seasons from AniList; showing what was known: %s", err)
+                self._failing.add("new seasons")
+            return
+        if "new seasons" in self._failing:
+            _LOGGER.info("Fetching the coming seasons from AniList works again")
+            self._failing.discard("new seasons")
+        self._upcoming, self._upcoming_key, self._upcoming_fetched = tuple(found), (year, season), now
 
     async def _async_refresh_schedules(self, entries: list[AnimeEntry], now: datetime) -> None:
         """Fetch AniList schedules when they are old or an anime has been added."""
@@ -278,7 +355,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             return
         now = dt_util.utcnow()
         entries = list(self.data.entries.values())
-        apply_schedules(entries, self._schedules, now)
+        self._apply_schedules(entries, now)
         new_episodes = self._detect_new_episodes(entries)
         self._schedule_tick(entries, now)
         self.async_set_updated_data(replace(self.data, new_episodes=new_episodes))
@@ -325,7 +402,9 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
 
         if self.data is not None and (entry := self.data.entries.get(anime_id)) is not None:
             apply_list_status(entry, result)
-            self.async_set_updated_data(replace(self.data, new_episodes=()))
+            self.async_set_updated_data(
+                replace(self.data, new_episodes=(), new_seasons=self._new_seasons(self.data.entries))
+            )
             return entry
         # A new anime on the list: fetch the list again so it shows up everywhere.
         await self.async_refresh()
@@ -377,13 +456,40 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             self.async_set_updated_data(replace(self.data, new_episodes=(), manga={**(manga or {}), manga_id: entry}))
         return entry
 
+    async def async_search_anime(self, query: str) -> list[AnimeEntry]:
+        """Anime whose title matches; those on your list as they are on your list here."""
+        try:
+            found = await self.client.async_search_anime(query)
+        except MyAnimeListError as err:
+            raise self._service_error(err) from err
+        mine = self.data.entries if self.data is not None else {}
+        return [mine.get(entry.id, entry) for entry in found]
+
+    async def async_search_manga(self, query: str) -> list[MangaEntry]:
+        """Manga whose title matches; those on your list as they are on your list here."""
+        try:
+            found = await self.client.async_search_manga(query)
+        except MyAnimeListError as err:
+            raise self._service_error(err) from err
+        mine = (self.data.manga if self.data is not None else None) or {}
+        return [mine.get(entry.id, entry) for entry in found]
+
+    async def async_get_suggestions(self) -> list[AnimeEntry]:
+        """Anime MyAnimeList suggests for you that are not on your list."""
+        try:
+            found = await self.client.async_get_suggestions()
+        except MyAnimeListError as err:
+            raise self._service_error(err) from err
+        mine = self.data.entries if self.data is not None else {}
+        return [entry for entry in found if not entry.on_list and entry.id not in mine]
+
     def _service_error(
-        self, err: MyAnimeListError, item_id: int, not_found: str = "anime_not_found"
+        self, err: MyAnimeListError, item_id: int | None = None, not_found: str = "anime_not_found"
     ) -> HomeAssistantError:
         if isinstance(err, MyAnimeListAuthError):
             self.config_entry.async_start_reauth(self.hass)
             return HomeAssistantError(translation_domain=DOMAIN, translation_key="auth_failed")
-        if isinstance(err, MyAnimeListRequestError) and err.status == HTTPStatus.NOT_FOUND:
+        if item_id is not None and isinstance(err, MyAnimeListRequestError) and err.status == HTTPStatus.NOT_FOUND:
             return ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key=not_found,

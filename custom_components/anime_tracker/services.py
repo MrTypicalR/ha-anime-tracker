@@ -1,4 +1,5 @@
-"""Actions of the Anime Tracker integration: mark episodes and chapters as done, change list status, read the list."""
+"""Actions of the Anime Tracker integration: mark episodes and chapters as done, change list status, read the list,
+search MyAnimeList and get its suggestions."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from .const import (
     ATTR_IS_REWATCHING,
     ATTR_MANGA_ID,
     ATTR_MEDIA,
+    ATTR_QUERY,
     ATTR_SCORE,
     ATTR_STATUS,
     ATTR_VOLUMES,
@@ -31,6 +33,8 @@ from .const import (
     SERVICE_ADD_CHAPTER,
     SERVICE_ADD_EPISODE,
     SERVICE_GET_LIST,
+    SERVICE_GET_SUGGESTIONS,
+    SERVICE_SEARCH,
     SERVICE_SET_LIST_STATUS,
     SERVICE_SET_MANGA_LIST_STATUS,
 )
@@ -47,7 +51,9 @@ from .models import (
     card_item,
     chapter_update,
     manga_card_item,
+    manga_search_item,
     progress_update,
+    search_item,
 )
 
 _BASE = {
@@ -93,6 +99,17 @@ GET_LIST_SCHEMA = vol.Schema(
         vol.Required(ATTR_STATUS): vol.In(tuple(dict.fromkeys((*LIST_STATUSES, *MANGA_STATUSES)))),
     }
 )
+
+
+SEARCH_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_MEDIA, default=MEDIA_ANIME): vol.In((MEDIA_ANIME, MEDIA_MANGA)),
+        # MyAnimeList needs at least three characters.
+        vol.Required(ATTR_QUERY): vol.All(cv.string, vol.Strip, vol.Length(min=3, max=100)),
+    }
+)
+GET_SUGGESTIONS_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 
 
 def _coordinator(hass: HomeAssistant, entry_id: str | None) -> MyAnimeListCoordinator:
@@ -268,6 +285,28 @@ async def _async_get_list(call: ServiceCall) -> ServiceResponse:
     return {"media": data[ATTR_MEDIA], "status": status, "counts": counts, "items": items}
 
 
+async def _async_search(call: ServiceCall) -> ServiceResponse:
+    """Anime or manga on MyAnimeList whose title matches, with your list status when they are on your list."""
+    data = call.data
+    coordinator = _coordinator(call.hass, data.get(ATTR_CONFIG_ENTRY_ID))
+    query: str = data[ATTR_QUERY]
+    english = coordinator.prefer_english
+    if data[ATTR_MEDIA] == MEDIA_MANGA:
+        if not coordinator.manga_enabled:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="manga_off")
+        items = [manga_search_item(entry, english) for entry in await coordinator.async_search_manga(query)]
+    else:
+        items = [search_item(entry, english) for entry in await coordinator.async_search_anime(query)]
+    return {"media": data[ATTR_MEDIA], "query": query, "items": items}
+
+
+async def _async_get_suggestions(call: ServiceCall) -> ServiceResponse:
+    """Anime MyAnimeList suggests for you, based on your list; only those not on your list."""
+    coordinator = _coordinator(call.hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    english = coordinator.prefer_english
+    return {"items": [search_item(entry, english) for entry in await coordinator.async_get_suggestions()]}
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
@@ -304,5 +343,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_LIST,
         _async_get_list,
         schema=GET_LIST_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SEARCH,
+        _async_search,
+        schema=SEARCH_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_SUGGESTIONS,
+        _async_get_suggestions,
+        schema=GET_SUGGESTIONS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

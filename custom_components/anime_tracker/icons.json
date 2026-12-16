@@ -21,13 +21,17 @@
       "reading": { "default": "mdi:book-open-page-variant" },
       "manga_completed": { "default": "mdi:book-check-outline" },
       "plan_to_read": { "default": "mdi:book-clock-outline" },
-      "season": { "default": "mdi:calendar-star-outline" }
+      "season": { "default": "mdi:calendar-star-outline" },
+      "new_seasons": { "default": "mdi:movie-open-plus-outline" }
     }
   },
   "services": {
     "add_episode": { "service": "mdi:plus-circle-outline" },
     "set_list_status": { "service": "mdi:playlist-edit" },
     "add_chapter": { "service": "mdi:book-plus-outline" },
-    "set_manga_list_status": { "service": "mdi:book-edit-outline" }
+    "set_manga_list_status": { "service": "mdi:book-edit-outline" },
+    "get_list": { "service": "mdi:format-list-bulleted" },
+    "search": { "service": "mdi:magnify" },
+    "get_suggestions": { "service": "mdi:lightbulb-on-outline" }
   }
 }

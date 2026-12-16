@@ -40,9 +40,13 @@
           "scan_interval": "Bijwerken elke",
           "english_titles": "Engelse titels",
           "use_anilist": "Uitzendtijden van AniList",
+          "streaming_first": "Streamingdienst eerst",
           "manga": "Mangalijst",
           "season": "Anime van dit seizoen",
+          "new_seasons": "Nieuwe seizoenen van anime die je keek",
           "notify_new_episode": "Melding bij een nieuwe aflevering",
+          "notify_new_season": "Melding bij een nieuw seizoen",
+          "weekly_summary": "Weekoverzicht",
           "notify_devices": "Telefoons",
           "notify_open_path": "Pagina om te openen"
         },
@@ -50,9 +54,13 @@
           "scan_interval": "Hoe vaak je lijst bij MyAnimeList wordt opgehaald.",
           "english_titles": "Toon de Engelse titel als MyAnimeList die heeft, in plaats van de hoofdtitel.",
           "use_anilist": "AniList weet de precieze tijd en het nummer van komende afleveringen, en waar ze te zien zijn. Alleen de MyAnimeList-nummers van anime die je kijkt of wilt zien worden verstuurd, zonder je gebruikersnaam. Staat dit uit, dan wordt het wekelijkse uitzendmoment van MyAnimeList gebruikt.",
+          "streaming_first": "De streamingdienst waarvan de link als eerste in de kaart staat, zoals Crunchyroll. Leeg houdt de volgorde van AniList. Diensten die alleen in de Verenigde Staten werken komen achteraan als Home Assistant op een ander land staat.",
           "manga": "Laat zien wat je leest, met +1-knoppen voor hoofdstukken.",
           "season": "Laat de populairste anime zien die dit seizoen beginnen, en of ze op je lijst staan.",
+          "new_seasons": "Laat de komende seizoenen en vervolgen zien van anime die je hebt afgekeken of nu kijkt. AniList wordt gevraagd naar de anime van dit seizoen en de twee daarna; er wordt niets over jou verstuurd.",
           "notify_new_episode": "Stuur een pushmelding als er een nieuwe aflevering uit is van een anime die je kijkt en nog niet gezien hebt.",
+          "notify_new_season": "Stuur een pushmelding als er een nieuw seizoen is aangekondigd van een anime die je keek, met een knop Plan to watch. Werkt alleen met Nieuwe seizoenen aan.",
+          "weekly_summary": "Stuur elke zondag om 20:00 hoeveel afleveringen (en uren) je die week keek en hoeveel hoofdstukken je las. In een week zonder niets komt er geen melding.",
           "notify_devices": "De telefoons met de Home Assistant-app die de melding krijgen.",
           "notify_open_path": "Optioneel: de dashboardpagina die opent als je op de melding tikt, zoals /lovelace/anime."
         }
@@ -122,6 +130,9 @@
       },
       "season": {
         "name": "Dit seizoen"
+      },
+      "new_seasons": {
+        "name": "Nieuwe seizoenen"
       }
     }
   },
@@ -278,6 +289,34 @@
         "status": {
           "name": "Status",
           "description": "Welk deel van de lijst. Aan het lezen en Wil ik lezen zijn voor manga, Aan het kijken en Wil ik zien voor anime."
+        }
+      }
+    },
+    "search": {
+      "name": "Zoeken",
+      "description": "Zoekt op MyAnimeList naar anime of manga op titel. Geeft tot 10 resultaten, met je status en cijfer als iets op je lijst staat. Voor de dashboardkaart.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "media": {
+          "name": "Anime of manga",
+          "description": "Wat je zoekt. Manga werkt alleen als manga aan staat in de opties."
+        },
+        "query": {
+          "name": "Titel",
+          "description": "(Een deel van) de titel, minstens 3 tekens."
+        }
+      }
+    },
+    "get_suggestions": {
+      "name": "Aanraders ophalen",
+      "description": "Geeft de anime die MyAnimeList je aanraadt op basis van je lijst; alleen die nog niet op je lijst staan. Kan leeg zijn bij een nieuw account. Voor de dashboardkaart.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
         }
       }
     }

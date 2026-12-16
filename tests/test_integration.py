@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from dataclasses import replace
+from datetime import timedelta
 import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import voluptuous as vol
 
 from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
 from homeassistant.core import HomeAssistant
@@ -19,12 +21,12 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-from custom_components.anime_tracker.api import MyAnimeListClient
+from custom_components.anime_tracker.api import AniListClient, MyAnimeListClient
 from custom_components.anime_tracker.const import DOMAIN
 from custom_components.anime_tracker.coordinator import NewEpisode
-from custom_components.anime_tracker.models import AnimeEntry, MangaEntry, UserInfo, season_of
+from custom_components.anime_tracker.models import AnimeEntry, MangaEntry, UpcomingAnime, UserInfo, season_of
 
 YEAR, SEASON = season_of(dt_util.now().date())
 LABEL = f"{SEASON} {YEAR}"
@@ -64,6 +66,19 @@ def client() -> Generator[dict[str, AsyncMock]]:
         "async_get_season": AsyncMock(side_effect=lambda year, season: season_list()),
         "async_update_manga_list_status": AsyncMock(return_value={"status": "reading", "num_chapters_read": 6}),
         "async_update_list_status": AsyncMock(return_value={"status": "plan_to_watch"}),
+        "async_search_anime": AsyncMock(
+            return_value=[
+                AnimeEntry(id=10, title="Finished show", on_list=False),
+                AnimeEntry(id=99, title="Found show", on_list=False, mean=7.5, num_episodes=13),
+            ]
+        ),
+        "async_search_manga": AsyncMock(return_value=[MangaEntry(id=2, title="Long manga", on_list=False)]),
+        "async_get_suggestions": AsyncMock(
+            return_value=[
+                AnimeEntry(id=20, title="Season show", on_list=False),
+                AnimeEntry(id=77, title="Suggested show", on_list=False),
+            ]
+        ),
     }
     with patch.multiple(MyAnimeListClient, **mocks):
         yield mocks
@@ -86,12 +101,22 @@ async def setup_entry(hass: HomeAssistant, **options) -> MockConfigEntry:
                 "expires_at": time.time() + 3600,
             },
         },
-        options={"use_anilist": False, **options},
+        options={"use_anilist": False, "new_seasons": False, **options},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
+
+
+def add_phone(hass: HomeAssistant) -> tuple[str, list]:
+    """A phone with the Home Assistant app; gives its device id and the messages sent to it."""
+    phone_entry = MockConfigEntry(domain="mobile_app", data={"device_name": "Test phone"})
+    phone_entry.add_to_hass(hass)
+    phone = dr.async_get(hass).async_get_or_create(
+        config_entry_id=phone_entry.entry_id, identifiers={("mobile_app", "phone-1")}, name="Test phone"
+    )
+    return phone.id, async_mock_service(hass, "notify", "mobile_app_test_phone")
 
 
 async def test_reading_and_season(hass: HomeAssistant, client) -> None:
@@ -274,6 +299,100 @@ async def test_no_message_when_off(hass: HomeAssistant, client) -> None:
     assert calls == []
 
 
+async def test_search(hass: HomeAssistant, client) -> None:
+    """Search gives MyAnimeList's results, with your own status for what is on your list."""
+    await setup_entry(hass)
+    response = await hass.services.async_call(
+        DOMAIN, "search", {"query": " Show "}, blocking=True, return_response=True
+    )
+    client["async_search_anime"].assert_awaited_once_with("Show")
+    items = {item["id"]: item for item in response["items"]}
+    assert items[10]["status"] == "watching"
+    assert items[99]["status"] is None
+    assert items[99]["mean"] == 7.5
+    assert items[99]["total"] == 13
+    response = await hass.services.async_call(
+        DOMAIN, "search", {"query": "manga", "media": "manga"}, blocking=True, return_response=True
+    )
+    assert response["items"][0]["status"] == "reading"
+    with pytest.raises((vol.Invalid, ServiceValidationError)):
+        await hass.services.async_call(DOMAIN, "search", {"query": "ab"}, blocking=True, return_response=True)
+
+
+async def test_suggestions(hass: HomeAssistant, client) -> None:
+    """Suggestions leave out what is on your list already."""
+    await setup_entry(hass)
+    response = await hass.services.async_call(DOMAIN, "get_suggestions", {}, blocking=True, return_response=True)
+    assert [item["id"] for item in response["items"]] == [77]
+
+
+async def test_new_season(hass: HomeAssistant, client) -> None:
+    """A new season of an anime you watch: a sensor, one message with a button, and the button works."""
+    device_id, calls = add_phone(hass)
+    sequel = UpcomingAnime(
+        id=50, title="Finished show 2", start=dt_util.now().date() + timedelta(days=30), prequels=(10,)
+    )
+    other = UpcomingAnime(id=60, title="Unrelated", prequels=(12345,))
+    with patch.object(AniListClient, "async_get_season_anime", AsyncMock(return_value=[sequel, other])) as seasons:
+        entry = await setup_entry(hass, new_seasons=True, notify_new_season=True, notify_devices=[device_id])
+        assert seasons.await_count == 3  # this season and the next two
+        state = hass.states.get("sensor.anime_tracker_new_seasons")
+        assert state.state == "1"
+        assert state.attributes["items"][0]["prequel_id"] == 10
+        assert len(calls) == 1
+        assert calls[0].data["title"] == "New season"
+        assert calls[0].data["message"].startswith("Finished show 2 starts ")
+        assert calls[0].data["data"]["actions"] == [
+            {"action": f"ANIME_TRACKER_PLAN_{entry.entry_id}_50", "title": "Plan to watch"}
+        ]
+
+        # Known now: the next update sends nothing.
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert len(calls) == 1
+
+        client["async_get_list"].side_effect = lambda: [
+            *anime_list(),
+            AnimeEntry(id=50, title="Finished show 2", list_status="plan_to_watch"),
+        ]
+        hass.bus.async_fire(
+            "mobile_app_notification_action", {"action": f"ANIME_TRACKER_PLAN_{entry.entry_id}_50"}
+        )
+        await hass.async_block_till_done()
+        client["async_update_list_status"].assert_awaited_once_with(50, {"status": "plan_to_watch"})
+        state = hass.states.get("sensor.anime_tracker_new_seasons")
+        assert state.attributes["items"][0]["status"] == "plan_to_watch"
+        assert len(calls) == 1
+
+
+async def test_weekly_overview(hass: HomeAssistant, client) -> None:
+    """On Sunday evening the episodes since the last overview are sent."""
+    device_id, calls = add_phone(hass)
+    entry = await setup_entry(hass, weekly_summary=True, notify_devices=[device_id])
+
+    def watched_more() -> list[AnimeEntry]:
+        shows = anime_list()
+        shows[0] = replace(shows[0], episodes_watched=5)
+        return shows
+
+    client["async_get_list"].side_effect = watched_more
+    await entry.runtime_data.async_refresh()
+    now = dt_util.now()
+    sunday = (now + timedelta(days=(6 - now.weekday()) % 7)).replace(hour=20, minute=0, second=0, microsecond=0)
+    if sunday <= now:
+        sunday += timedelta(days=7)
+    async_fire_time_changed(hass, sunday)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert calls[0].data["title"] == "Your anime week"
+    assert calls[0].data["message"] == "2 episodes of Finished show watched (48 min)."
+
+    # A week without anything: no message.
+    async_fire_time_changed(hass, sunday + timedelta(days=7))
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
 async def test_options_flow(hass: HomeAssistant, client) -> None:
     """The options save the message settings."""
     entry = await setup_entry(hass)
@@ -295,4 +414,6 @@ async def test_options_flow(hass: HomeAssistant, client) -> None:
     assert entry.options["notify_devices"] == []
     assert entry.options["notify_open_path"] == "/lovelace/anime"
     assert entry.options["season"] is False
+    assert entry.options["streaming_first"] == "Crunchyroll"
+    assert entry.options["weekly_summary"] is False
     await hass.async_block_till_done()

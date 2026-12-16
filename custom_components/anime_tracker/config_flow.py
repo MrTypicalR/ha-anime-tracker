@@ -19,6 +19,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
 )
 
@@ -26,16 +29,22 @@ from .api import MyAnimeListAuthError, MyAnimeListClient, MyAnimeListError
 from .const import (
     CONF_ENGLISH_TITLES,
     CONF_MANGA,
+    CONF_NEW_SEASONS,
     CONF_NOTIFY,
     CONF_NOTIFY_DEVICES,
     CONF_NOTIFY_PATH,
+    CONF_NOTIFY_SEASON,
     CONF_SCAN_INTERVAL,
     CONF_SEASON,
+    CONF_STREAMING_FIRST,
     CONF_USE_ANILIST,
+    CONF_WEEKLY,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_STREAMING_FIRST,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    STREAMING_CHOICES,
 )
 
 
@@ -93,7 +102,7 @@ class MyAnimeListFlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler,
 
 
 class MyAnimeListOptionsFlow(OptionsFlow):
-    """Update interval, title language, AniList schedules, manga, this season and new-episode messages."""
+    """Update interval, title language, AniList schedules and streaming, manga, seasons and the messages."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and save the options."""
@@ -101,6 +110,7 @@ class MyAnimeListOptionsFlow(OptionsFlow):
             user_input[CONF_SCAN_INTERVAL] = int(user_input[CONF_SCAN_INTERVAL])
             user_input[CONF_NOTIFY_DEVICES] = list(user_input.get(CONF_NOTIFY_DEVICES) or [])
             user_input[CONF_NOTIFY_PATH] = str(user_input.get(CONF_NOTIFY_PATH) or "").strip()
+            user_input[CONF_STREAMING_FIRST] = str(user_input.get(CONF_STREAMING_FIRST) or "").strip()
             return self.async_create_entry(data=user_input)
         schema = vol.Schema(
             {
@@ -115,9 +125,17 @@ class MyAnimeListOptionsFlow(OptionsFlow):
                 ),
                 vol.Required(CONF_ENGLISH_TITLES, default=False): BooleanSelector(),
                 vol.Required(CONF_USE_ANILIST, default=True): BooleanSelector(),
+                vol.Optional(CONF_STREAMING_FIRST, default=DEFAULT_STREAMING_FIRST): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(STREAMING_CHOICES), custom_value=True, mode=SelectSelectorMode.DROPDOWN
+                    )
+                ),
                 vol.Required(CONF_MANGA, default=True): BooleanSelector(),
                 vol.Required(CONF_SEASON, default=True): BooleanSelector(),
+                vol.Required(CONF_NEW_SEASONS, default=True): BooleanSelector(),
                 vol.Required(CONF_NOTIFY, default=False): BooleanSelector(),
+                vol.Required(CONF_NOTIFY_SEASON, default=False): BooleanSelector(),
+                vol.Required(CONF_WEEKLY, default=False): BooleanSelector(),
                 vol.Optional(CONF_NOTIFY_DEVICES): DeviceSelector(
                     DeviceSelectorConfig(integration="mobile_app", multiple=True)
                 ),

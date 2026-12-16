@@ -3,9 +3,10 @@
 <img src="custom_components/anime_tracker/brand/icon.png" alt="Anime Tracker icon" width="96" align="right">
 
 An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) lists: what you
-are watching and reading, how far you are, when the next episodes air, what starts this season, and your
-statistics. Mark episodes and chapters as done from the dashboard card, an automation or a voice assistant,
-and get a push message when a new episode is out.
+are watching and reading, how far you are, when the next episodes air, what starts this season, new seasons of
+what you watched, and your statistics. Mark episodes and chapters as done from the dashboard card, an
+automation or a voice assistant, search and add new anime, and get push messages for new episodes, new seasons
+and a weekly overview.
 
 ## Features
 
@@ -15,6 +16,9 @@ and get a push message when a new episode is out.
 - **Manga** (optional, on by default): Reading (with the list the card uses), Manga completed and Plan to read.
 - **This season** (optional, on by default): the most popular anime that start this season, and which of them
   are on your list.
+- **New seasons** (optional, on by default): sequels and new seasons of anime you completed or are watching,
+  from this season and the next two, as AniList lists them. A season already on your Plan to watch list is
+  still shown; one you are watching, completed or dropped is not.
 - **Calendar** with the broadcasts of what you watch and the premieres of what you plan to watch.
 - **Event entity** that fires once when a new episode of something on your Watching list has aired and you
   have not seen it yet. Handy for automations.
@@ -22,20 +26,32 @@ and get a push message when a new episode is out.
   automation. Tapping it can open a dashboard page. The message has a **Watched ep N** button that marks the
   first episode you have not seen yet as watched (when you are behind, that is not the new one). Pressing it
   twice, or on a second phone, does nothing more. If MyAnimeList cannot be reached, you get a message.
+- **New-season messages** (optional): a push message when a new season of an anime you watched shows up, with
+  a **Plan to watch** button. The first time, one message lists what is known already.
+- **Weekly overview** (optional): every Sunday at 20:00, how many episodes you watched (and how long that
+  took) and how many manga chapters you read that week, with the anime you watched most. Nothing is sent for
+  a week without any.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
   `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status` and
-  `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status).
+  `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status),
+  `anime_tracker.search` (anime or manga by title, with your status for what is on your list) and
+  `anime_tracker.get_suggestions` (what MyAnimeList suggests for you, leaving out what is on your list).
 - **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
   +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
   watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
   Plan to watch), with undo. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
   Completed, and the same for manga), the most recently changed first. When you finish an anime or manga
   without a score, the card asks for one (1 to 10, or Later). Every anime and manga has a ★ button to give,
-  change or remove your score. It follows your theme and language (English and Dutch).
+  change or remove your score. A search button finds any anime or manga and puts it on Plan to watch or Plan to
+  read. A dice button answers "What to watch?" with a random anime from Plan to watch (only what is already
+  out) or from the suggestions, with buttons to start watching it. New seasons show with their start date. It
+  follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
-  broadcast slot from MyAnimeList is used.
+  broadcast slot from MyAnimeList is used. The streaming link of your favourite service comes first
+  (Crunchyroll unless you choose another); services that only work in the United States go last when your
+  Home Assistant is set to another country.
 
 ## Installation
 
@@ -60,11 +76,14 @@ integration does not ship an API client of its own.
 
 Options:
 
-- Update interval (default 15 minutes), English titles, and AniList broadcast times.
-- Manga list and Anime of this season (both on by default). Switching one off removes its sensors.
+- Update interval (default 15 minutes), English titles, AniList broadcast times, and the streaming service
+  whose link comes first (default Crunchyroll; empty keeps AniList's order).
+- Manga list, Anime of this season and New seasons (all on by default). Switching one off removes its sensors.
 - Message for a new episode: switch it on, choose the phones (with the Home Assistant app), and optionally a
   page to open when the message is tapped, such as `/lovelace/anime`. The message is in English:
   "Frieren: episode 5 is out."
+- Message for a new season and Weekly overview (both off by default) go to the same phones. In English too:
+  "Frieren Season 2 starts Jan 16. You watched Frieren." and "5 episodes watched (2.0 hours)."
 
 
 ## Card
@@ -79,7 +98,8 @@ show_stats: true
 show_watching: true
 show_upcoming: true
 show_reading: true    # hidden when you read nothing
-show_list: true       # My list
+show_list: true       # My list, with the search and What to watch? buttons
+show_new_seasons: true  # hidden when there are none
 show_season: true
 entry_id: ...         # only with more than one account
 ```
@@ -124,7 +144,12 @@ actions:
   message to that phone. It holds the title, the episode number and the cover link. The Watched button
   only names your Home Assistant entry, the MyAnimeList ID and the episode number.
 - With the AniList option on, only the MyAnimeList IDs of anime you watch or plan to watch are sent to
-  AniList, without your user name. Nothing is sent anywhere else.
+  AniList, without your user name. For New seasons only the season and year are sent (AniList gives the
+  anime of that season and the anime that come before them); which of them you watched is worked out in your
+  own Home Assistant. Nothing is sent anywhere else.
+- Search terms go to MyAnimeList, with your own login, like a search on its website.
+- The weekly overview keeps the number of episodes and chapters per anime and manga at the start of the
+  week in Home Assistant's storage, nothing else; it is removed with the integration.
 
 ## Not official
 

@@ -1,24 +1,73 @@
-"""Push notifications for new episodes, sent straight to the phones chosen in the options.
+"""Push notifications, sent straight to the phones chosen in the options.
 
-Each message has a Watched button that marks the next episode as watched on MyAnimeList.
+- A new episode, with a Watched button that marks the next episode as watched.
+- A new season of an anime you watched, with a Plan to watch button.
+- On Sunday evening, an overview of what you watched and read that week.
+
+What was sent before (new seasons) and where the week started are kept in a small store.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
-from .const import CONF_NOTIFY, CONF_NOTIFY_DEVICES, CONF_NOTIFY_PATH, EVENT_NOTIFICATION_ACTION
+from .const import (
+    CONF_NOTIFY,
+    CONF_NOTIFY_DEVICES,
+    CONF_NOTIFY_PATH,
+    CONF_NOTIFY_SEASON,
+    CONF_WEEKLY,
+    DOMAIN,
+    EVENT_NOTIFICATION_ACTION,
+    NEW_SEASONS_SINGLE_PUSHES,
+    WEEKLY_HOUR,
+    WEEKLY_WEEKDAY,
+)
 from .coordinator import MyAnimeListCoordinator, MyAnimeListData, NewEpisode
-from .models import next_to_watch, parse_watched_action, watched_action, watched_button_update
+from .models import (
+    PLAN_TO_WATCH,
+    NewSeason,
+    new_season_text,
+    new_seasons_text,
+    next_to_watch,
+    parse_plan_action,
+    parse_watched_action,
+    plan_action,
+    watched_action,
+    watched_button_update,
+    week_message,
+    week_snapshot,
+    week_summary,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+STORAGE_VERSION = 1
+# Ids of new seasons already sent; the oldest are forgotten beyond this many.
+MAX_REMEMBERED = 1000
+
+
+def storage_key(entry_id: str) -> str:
+    """The file name of the store of one account."""
+    return f"{DOMAIN}.{entry_id}"
+
+
+def account_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The store of one account. One per account, so a reload right after a change reads what is not on disk yet."""
+    stores: dict[str, Store[dict[str, Any]]] = hass.data.setdefault(f"{DOMAIN}_stores", {})
+    if entry_id not in stores:
+        stores[entry_id] = Store(hass, STORAGE_VERSION, storage_key(entry_id))
+    return stores[entry_id]
 
 
 def notify_services(hass: HomeAssistant, device_ids: Iterable[str]) -> list[str]:
@@ -41,40 +90,61 @@ def notify_services(hass: HomeAssistant, device_ids: Iterable[str]) -> list[str]
     return services
 
 
-class EpisodeNotifier:
-    """Sends a push message for every new episode the coordinator finds."""
+class Notifier:
+    """Sends the push messages that are switched on, and handles the buttons in them."""
 
     def __init__(self, hass: HomeAssistant, coordinator: MyAnimeListCoordinator) -> None:
-        """Read the options; nothing is sent when notifications are off."""
+        """Read the options; nothing is sent for a message that is off."""
         self.hass = hass
         self.coordinator = coordinator
         options = coordinator.config_entry.options
-        self.enabled = bool(options.get(CONF_NOTIFY, False))
         self.device_ids: list[str] = list(options.get(CONF_NOTIFY_DEVICES) or [])
         self.open_path = str(options.get(CONF_NOTIFY_PATH) or "").strip()
+        has_phones = bool(self.device_ids)
+        self.notify_episodes = has_phones and bool(options.get(CONF_NOTIFY, False))
+        self.notify_seasons = has_phones and bool(options.get(CONF_NOTIFY_SEASON, False))
+        self.weekly = has_phones and bool(options.get(CONF_WEEKLY, False))
         self._handled: MyAnimeListData | None = coordinator.data
+        self._store = account_store(hass, coordinator.config_entry.entry_id)
+        self._stored: dict[str, Any] = {}
 
-    @callback
-    def async_start(self) -> CALLBACK_TYPE | None:
-        """Listen to the coordinator; None when notifications are off."""
-        if not self.enabled or not self.device_ids:
-            return None
-        return self.coordinator.async_add_listener(self._async_updated)
+    @property
+    def enabled(self) -> bool:
+        """Whether the new-episode message is on (kept for older callers)."""
+        return self.notify_episodes
 
-    @callback
-    def async_listen_actions(self) -> CALLBACK_TYPE:
-        """Handle the Watched buttons, also those of messages sent before the options changed."""
-        return self.hass.bus.async_listen(EVENT_NOTIFICATION_ACTION, self._async_action)
+    async def async_setup(self) -> list[CALLBACK_TYPE]:
+        """Load what was sent before and start listening; returns what stops it again.
+
+        The buttons are always handled, also those of messages sent before the options changed.
+        """
+        # A copy: the store hands out the data it is about to write.
+        self._stored = dict(await self._store.async_load() or {})
+        stop = [self.hass.bus.async_listen(EVENT_NOTIFICATION_ACTION, self._async_action)]
+        if self.notify_episodes or self.notify_seasons:
+            stop.append(self.coordinator.async_add_listener(self._async_updated))
+        if self.notify_seasons:
+            self._check_new_seasons(self.coordinator.data)
+        if self.weekly:
+            if not self._stored.get("week"):
+                self._save_week_start()
+            stop.append(async_track_time_change(self.hass, self._async_weekly_time, hour=WEEKLY_HOUR, minute=0, second=0))
+        return stop
+
+    # ---- Buttons ----
 
     @callback
     def _async_action(self, event: Event) -> None:
-        parsed = parse_watched_action(event.data.get("action"))
-        if parsed is None or parsed[0] != self.coordinator.config_entry.entry_id:
-            return
-        _, anime_id, episode = parsed
-        self.coordinator.config_entry.async_create_task(
-            self.hass, self.async_mark_watched(anime_id, episode), "anime_tracker_watched_button"
-        )
+        action = event.data.get("action")
+        entry_id = self.coordinator.config_entry.entry_id
+        if (watched := parse_watched_action(action)) is not None and watched[0] == entry_id:
+            self.coordinator.config_entry.async_create_task(
+                self.hass, self.async_mark_watched(watched[1], watched[2]), "anime_tracker_watched_button"
+            )
+        elif (planned := parse_plan_action(action)) is not None and planned[0] == entry_id:
+            self.coordinator.config_entry.async_create_task(
+                self.hass, self.async_plan(planned[1]), "anime_tracker_plan_button"
+            )
 
     async def async_mark_watched(self, anime_id: int, episode: int) -> None:
         """Mark the episode of a pressed Watched button, unless that was done already."""
@@ -104,6 +174,36 @@ class EpisodeNotifier:
                 }
             )
 
+    async def async_plan(self, anime_id: int) -> None:
+        """Put the anime of a pressed Plan to watch button on Plan to watch, unless it is on your list already."""
+        coordinator = self.coordinator
+        title = self._new_season_title(anime_id)
+        try:
+            async with coordinator.update_lock:
+                data = coordinator.data
+                if data is not None and anime_id in data.entries:
+                    _LOGGER.debug("Plan to watch button for %s ignored: it is on your list already", title)
+                    return
+                await coordinator.async_update_list_status(anime_id, {"status": PLAN_TO_WATCH})
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not put %s on Plan to watch: %s", title, err)
+            await self._async_send_all(
+                {
+                    "title": "Not saved",
+                    "message": f"{title} could not be put on Plan to watch. Try again from the dashboard.",
+                    "data": {"tag": f"anime_plan_{anime_id}_failed", "group": "anime"},
+                }
+            )
+
+    def _new_season_title(self, anime_id: int) -> str:
+        data = self.coordinator.data
+        for item in (data.new_seasons if data is not None else None) or ():
+            if item.anime.id == anime_id:
+                return item.anime.display_title(self.coordinator.prefer_english)
+        return str(anime_id)
+
+    # ---- New episodes and new seasons ----
+
     @callback
     def _async_updated(self) -> None:
         data = self.coordinator.data
@@ -111,20 +211,18 @@ class EpisodeNotifier:
         if data is None or data is self._handled:
             return
         self._handled = data
-        if data.new_episodes:
+        if self.notify_episodes and data.new_episodes:
             self.coordinator.config_entry.async_create_task(
                 self.hass, self.async_send(data.new_episodes), "anime_tracker_notify"
             )
+        if self.notify_seasons:
+            self._check_new_seasons(data)
 
     def message(self, new: NewEpisode) -> dict[str, Any]:
         """The push message for one new episode. English, like the other pushes."""
         entry = new.entry
         title = entry.display_title(self.coordinator.prefer_english)
-        data: dict[str, Any] = {"tag": f"anime_{entry.id}_{new.episode}", "group": "anime"}
-        if entry.picture:
-            data["image"] = entry.picture
-        if self.open_path:
-            data["url"] = self.open_path
+        data = self._data(f"anime_{entry.id}_{new.episode}", entry.picture)
         # The button marks the first episode not watched yet; when you are behind, that is not the new one.
         episode = next_to_watch(entry)
         if episode is not None and episode <= new.episode:
@@ -137,9 +235,98 @@ class EpisodeNotifier:
         return {"title": "New episode", "message": f"{title}: episode {new.episode} is out.", "data": data}
 
     async def async_send(self, new_episodes: Iterable[NewEpisode]) -> None:
-        """Send the messages to every chosen phone."""
+        """Send the new-episode messages to every chosen phone."""
         for new in new_episodes:
             await self._async_send_all(self.message(new))
+
+    @callback
+    def _check_new_seasons(self, data: MyAnimeListData | None) -> None:
+        """Send a message for new seasons not sent before. The very first time, one message lists them all."""
+        found = data.new_seasons if data is not None else None
+        if found is None:
+            return
+        sent: list[int] = list(self._stored.get("new_seasons") or [])
+        known = set(sent)
+        first = "new_seasons" not in self._stored
+        fresh = [item for item in found if item.mine is None and item.anime.id not in known]
+        new_ids = [item.anime.id for item in found if item.anime.id not in known]
+        if not new_ids and not first:
+            return
+        self._stored["new_seasons"] = (sent + new_ids)[-MAX_REMEMBERED:]
+        self._store.async_delay_save(lambda: self._stored, 1)
+        if fresh:
+            self.coordinator.config_entry.async_create_task(
+                self.hass, self._async_send_new_seasons(fresh, combined=first), "anime_tracker_new_seasons"
+            )
+
+    def new_season_message(self, item: NewSeason) -> dict[str, Any]:
+        """The push message for one new season, with a Plan to watch button."""
+        data = self._data(f"anime_season_{item.anime.id}", item.anime.picture)
+        data["actions"] = [
+            {"action": plan_action(self.coordinator.config_entry.entry_id, item.anime.id), "title": "Plan to watch"}
+        ]
+        return {
+            "title": "New season",
+            "message": new_season_text(item, self.coordinator.prefer_english, dt_util.now().date()),
+            "data": data,
+        }
+
+    async def _async_send_new_seasons(self, items: list[NewSeason], combined: bool) -> None:
+        if len(items) == 1 or (not combined and len(items) <= NEW_SEASONS_SINGLE_PUSHES):
+            for item in items:
+                await self._async_send_all(self.new_season_message(item))
+            return
+        await self._async_send_all(
+            {
+                "title": "New seasons",
+                "message": new_seasons_text(items, self.coordinator.prefer_english),
+                "data": self._data("anime_new_seasons", None),
+            }
+        )
+
+    # ---- The weekly overview ----
+
+    def _save_week_start(self) -> None:
+        data = self.coordinator.data
+        if data is None:
+            return
+        manga = data.manga.values() if data.manga is not None else None
+        self._stored["week"] = week_snapshot(data.entries.values(), manga, dt_util.now().date())
+        self._store.async_delay_save(lambda: self._stored, 1)
+
+    @callback
+    def _async_weekly_time(self, now: datetime) -> None:
+        if dt_util.as_local(now).weekday() == WEEKLY_WEEKDAY:
+            self.coordinator.config_entry.async_create_task(self.hass, self.async_send_weekly(), "anime_tracker_weekly")
+
+    async def async_send_weekly(self) -> None:
+        """Send what was watched and read since last time (nothing when it was nothing), and start a new week."""
+        data = self.coordinator.data
+        if data is None:
+            return
+        today = dt_util.now().date()
+        start = self._stored.get("week")
+        if isinstance(start, dict):
+            try:
+                since = date.fromisoformat(str(start.get("since")))
+            except ValueError:
+                since = today - timedelta(days=7)
+            manga = data.manga.values() if data.manga is not None else None
+            summary = week_summary(start, data.entries.values(), manga, self.coordinator.prefer_english)
+            message = week_message(summary, since, today)
+            if message is not None:
+                await self._async_send_all({**message, "data": self._data("anime_week", None)})
+        self._save_week_start()
+
+    # ---- Sending ----
+
+    def _data(self, tag: str, image: str | None) -> dict[str, Any]:
+        data: dict[str, Any] = {"tag": tag, "group": "anime"}
+        if image:
+            data["image"] = image
+        if self.open_path:
+            data["url"] = self.open_path
+        return data
 
     async def _async_send_all(self, message: dict[str, Any]) -> None:
         for service in notify_services(self.hass, self.device_ids):
@@ -147,3 +334,7 @@ class EpisodeNotifier:
                 await self.hass.services.async_call("notify", service, message, blocking=True)
             except HomeAssistantError as err:
                 _LOGGER.warning("Could not send the message with notify.%s: %s", service, err)
+
+
+# The name of version 0.5.
+EpisodeNotifier = Notifier

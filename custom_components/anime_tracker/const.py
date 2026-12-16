@@ -22,6 +22,22 @@ CONF_SEASON: Final = "season"
 CONF_NOTIFY: Final = "notify_new_episode"
 CONF_NOTIFY_DEVICES: Final = "notify_devices"
 CONF_NOTIFY_PATH: Final = "notify_open_path"
+CONF_STREAMING_FIRST: Final = "streaming_first"
+CONF_NEW_SEASONS: Final = "new_seasons"
+CONF_NOTIFY_SEASON: Final = "notify_new_season"
+CONF_WEEKLY: Final = "weekly_summary"
+# The streaming service whose link comes first, as AniList names it.
+DEFAULT_STREAMING_FIRST: Final = "Crunchyroll"
+STREAMING_CHOICES: Final = (
+    "Crunchyroll",
+    "Netflix",
+    "HIDIVE",
+    "Amazon Prime Video",
+    "Disney Plus",
+    "Hulu",
+    "YouTube",
+    "Bilibili TV",
+)
 DEFAULT_SCAN_INTERVAL: Final = 15  # minutes
 MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 240
@@ -37,6 +53,14 @@ UPCOMING_LIMIT: Final = 40
 # How often the anime of this season are fetched again, and how many that are not on your list are kept.
 SEASON_REFRESH: Final = timedelta(hours=12)
 SEASON_LIMIT: Final = 30
+# New seasons: this season and the next ones are asked from AniList twice a day.
+NEW_SEASONS_REFRESH: Final = timedelta(hours=12)
+NEW_SEASONS_AHEAD: Final = 3
+# More new seasons than this at once go in one message instead of one each.
+NEW_SEASONS_SINGLE_PUSHES: Final = 3
+# The weekly overview is sent on Sunday at this hour (local time).
+WEEKLY_WEEKDAY: Final = 6
+WEEKLY_HOUR: Final = 20
 
 EVENT_NEW_EPISODE: Final = "new_episode"
 # Fired by the Home Assistant app when a button in a push is pressed.
@@ -47,6 +71,10 @@ SERVICE_SET_LIST_STATUS: Final = "set_list_status"
 SERVICE_ADD_CHAPTER: Final = "add_chapter"
 SERVICE_SET_MANGA_LIST_STATUS: Final = "set_manga_list_status"
 SERVICE_GET_LIST: Final = "get_list"
+SERVICE_SEARCH: Final = "search"
+SERVICE_GET_SUGGESTIONS: Final = "get_suggestions"
+ATTR_QUERY: Final = "query"
+ATTR_LIMIT: Final = "limit"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_ANIME_ID: Final = "anime_id"
 ATTR_MANGA_ID: Final = "manga_id"

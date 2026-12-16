@@ -31,6 +31,7 @@ from .models import (
     card_item,
     manga_card_item,
     manga_status_counts,
+    new_season_item,
     reading_sorted,
     season_items,
     days_watched,
@@ -53,7 +54,7 @@ class MyAnimeListSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[MyAnimeListCoordinator], StateType | datetime]
     attrs_fn: Callable[[MyAnimeListCoordinator], dict[str, Any]] | None = None
-    feature: str | None = None  # "manga" or "season": only when that part is switched on
+    feature: str | None = None  # "manga", "season" or "new_seasons": only when that part is switched on
 
 
 def _entries(coordinator: MyAnimeListCoordinator) -> list[AnimeEntry]:
@@ -168,6 +169,19 @@ def _season_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
     }
 
 
+def _new_seasons_value(coordinator: MyAnimeListCoordinator) -> int | None:
+    found = coordinator.data.new_seasons
+    return None if found is None else len(found)
+
+
+def _new_seasons_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
+    found = coordinator.data.new_seasons or ()
+    return {
+        "items": [new_season_item(item, coordinator.prefer_english) for item in found],
+        "config_entry_id": coordinator.config_entry.entry_id,
+    }
+
+
 SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
     MyAnimeListSensorDescription(
         key="watching",
@@ -258,6 +272,13 @@ SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
         attrs_fn=_season_attrs,
         feature="season",
     ),
+    MyAnimeListSensorDescription(
+        key="new_seasons",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_new_seasons_value,
+        attrs_fn=_new_seasons_attrs,
+        feature="new_seasons",
+    ),
 )
 
 
@@ -268,7 +289,11 @@ async def async_setup_entry(
 ) -> None:
     """Add the sensors of a MyAnimeList account; those of a part that is switched off are removed."""
     coordinator = entry.runtime_data
-    features = {"manga": coordinator.manga_enabled, "season": coordinator.season_enabled}
+    features = {
+        "manga": coordinator.manga_enabled,
+        "season": coordinator.season_enabled,
+        "new_seasons": coordinator.new_seasons_enabled,
+    }
     registry = er.async_get(hass)
     wanted: list[MyAnimeListSensorDescription] = []
     for description in SENSORS:

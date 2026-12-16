@@ -156,3 +156,30 @@ get_list:
             - dropped
             - plan_to_watch
             - plan_to_read
+
+search:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    media:
+      default: anime
+      selector:
+        select:
+          translation_key: media
+          options:
+            - anime
+            - manga
+    query:
+      required: true
+      example: Frieren
+      selector:
+        text:
+
+get_suggestions:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker

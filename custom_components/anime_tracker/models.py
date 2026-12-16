@@ -51,6 +51,9 @@ FINISHED_AIRING = "finished_airing"
 SOURCE_ANILIST = "anilist"
 SOURCE_BROADCAST = "broadcast"
 
+# Streaming sites that only work in the United States. Outside it their links go last.
+US_ONLY_SITES = frozenset({"Hulu", "Hoopla", "Peacock", "Adult Swim", "Funimation", "VRV", "Tubi TV"})
+
 
 def _int(value: Any, default: int = 0) -> int:
     """Return value as int, or default when it is missing or not a number."""
@@ -330,8 +333,8 @@ def parse_anilist_media(raw: Mapping[str, Any]) -> tuple[int, Schedule] | None:
     for link in raw.get("externalLinks") or []:
         if not isinstance(link, Mapping) or link.get("type") != "STREAMING" or link.get("isDisabled"):
             continue
-        site, url = link.get("site"), link.get("url")
-        if not isinstance(site, str) or not isinstance(url, str) or not url.startswith("https://"):
+        site, url = link.get("site"), secure_url(link.get("url"))
+        if not isinstance(site, str) or not site or url is None:
             continue
         if all(site != known for known, _ in streaming):
             streaming.append((site, url))
@@ -341,6 +344,32 @@ def parse_anilist_media(raw: Mapping[str, Any]) -> tuple[int, Schedule] | None:
         total_episodes=total,
         streaming=tuple(streaming),
     )
+
+
+def secure_url(value: Any) -> str | None:
+    """An https link; an old http link is made https. None for anything else."""
+    if not isinstance(value, str):
+        return None
+    if value.lower().startswith("http://"):
+        value = "https://" + value[len("http://") :]
+    return value if value.lower().startswith("https://") and len(value) > len("https://") else None
+
+
+def order_streaming(
+    links: Iterable[tuple[str, str]], first: str | None = None, last: Iterable[str] = ()
+) -> tuple[tuple[str, str], ...]:
+    """Streaming links with the preferred site first and the sites in last at the end; otherwise AniList's order."""
+    first_key = (first or "").strip().casefold()
+    last_keys = {site.casefold() for site in last}
+
+    def rank(item: tuple[int, tuple[str, str]]) -> tuple[int, int]:
+        index, (site, _url) = item
+        key = site.casefold()
+        if first_key and key == first_key:
+            return 0, index
+        return (2 if key in last_keys else 1), index
+
+    return tuple(link for _, link in sorted(enumerate(links), key=rank))
 
 
 def broadcast_times(day: str | None, start_time: str | None, start: datetime, end: datetime) -> list[datetime]:
@@ -383,8 +412,17 @@ def _aired_from_schedule(schedule: Schedule, now: datetime) -> int | None:
     return schedule.aired_episodes
 
 
-def apply_schedules(entries: Iterable[AnimeEntry], schedules: Mapping[int, Schedule], now: datetime) -> None:
+def apply_schedules(
+    entries: Iterable[AnimeEntry],
+    schedules: Mapping[int, Schedule],
+    now: datetime,
+    *,
+    streaming_first: str | None = None,
+    streaming_last: Iterable[str] = (),
+) -> None:
     """Fill schedule, aired episodes and streaming links of each entry.
+
+    The streaming links are ordered with order_streaming().
 
     Only entries that wants_anilist() selects get a schedule. AniList data wins. Without it
     a currently airing anime gets its weekly MyAnimeList slot (without episode numbers),
@@ -402,7 +440,7 @@ def apply_schedules(entries: Iterable[AnimeEntry], schedules: Mapping[int, Sched
         schedule = schedules.get(entry.id) if wanted else None
         if schedule is not None:
             entry.anilist_episodes = schedule.total_episodes
-            entry.streaming = schedule.streaming
+            entry.streaming = order_streaming(schedule.streaming, streaming_first, streaming_last)
             entry.schedule = tuple(airing for airing in schedule.airings if airing.airing_at + duration > now)
             entry.schedule_source = SOURCE_ANILIST if entry.schedule else None
             entry.aired_episodes = _aired_from_schedule(schedule, now)
@@ -492,8 +530,12 @@ def status_counts(entries: Iterable[AnimeEntry]) -> dict[str, int]:
     return counts
 
 
-def _episodes_seen(entry: AnimeEntry) -> int:
+def episodes_seen(entry: AnimeEntry) -> int:
+    """Episodes seen of an anime, rewatches included."""
     return entry.episodes_watched + entry.times_rewatched * entry.num_episodes
+
+
+_episodes_seen = episodes_seen
 
 
 def days_watched(user: UserInfo, entries: Iterable[AnimeEntry]) -> float:
@@ -542,6 +584,22 @@ def card_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
         "streaming": [{"site": site, "url": url} for site, url in entry.streaming[:2]],
         "updated_at": entry.updated_at.isoformat() if entry.updated_at else None,
     }
+
+
+def search_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
+    """An anime found by a search or suggested by MyAnimeList; status is None when it is not on your list."""
+    item = card_item(entry, prefer_english)
+    item.update(
+        {
+            "status": entry.list_status if entry.on_list else None,
+            "score": (entry.score or None) if entry.on_list else None,
+            "mean": entry.mean,
+            "season": entry.season,
+            "total": entry.num_episodes or None,
+            "picture": entry.picture_large or entry.picture,
+        }
+    )
+    return item
 
 
 def upcoming_item(entry: AnimeEntry, airing: Airing, prefer_english: bool) -> dict[str, Any]:
@@ -779,6 +837,24 @@ def manga_card_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
     }
 
 
+def manga_search_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
+    """A manga found by a search; status is None when it is not on your list."""
+    item = manga_card_item(entry, prefer_english)
+    item.update(
+        {
+            "status": entry.list_status if entry.on_list else None,
+            "score": (entry.score or None) if entry.on_list else None,
+            "mean": entry.mean,
+        }
+    )
+    return item
+
+
+def chapters_seen(entry: MangaEntry) -> int:
+    """Chapters read of a manga, rereads included."""
+    return entry.chapters_read + entry.times_reread * entry.num_chapters
+
+
 def chapter_update(entry: MangaEntry, count: int, today: str) -> dict[str, Any]:
     """The list-status fields to send to MyAnimeList after reading count more chapters.
 
@@ -857,3 +933,283 @@ def season_items(
             }
         )
     return items
+
+
+def seasons_ahead(year: int, season: str, count: int) -> list[tuple[int, str]]:
+    """This season and the ones after it: count seasons in all."""
+    index = SEASONS.index(season)
+    result: list[tuple[int, str]] = []
+    for step in range(count):
+        offset = index + step
+        result.append((year + offset // len(SEASONS), SEASONS[offset % len(SEASONS)]))
+    return result
+
+
+# ---- New seasons of anime you watched (from AniList) ----
+
+ANILIST_STATUS = {
+    "NOT_YET_RELEASED": NOT_YET_AIRED,
+    "RELEASING": CURRENTLY_AIRING,
+    "FINISHED": FINISHED_AIRING,
+}
+ANILIST_FORMAT = {"TV": "tv", "TV_SHORT": "tv", "ONA": "ona", "OVA": "ova", "MOVIE": "movie", "SPECIAL": "special"}
+
+
+@dataclass(frozen=True, slots=True)
+class UpcomingAnime:
+    """An anime of this or a coming season, as AniList lists it, with the anime it continues."""
+
+    id: int  # MyAnimeList id
+    title: str
+    title_en: str | None = None
+    picture: str | None = None
+    media_type: str | None = None
+    airing_status: str | None = None
+    start: date | None = None
+    season: str | None = None  # "spring 2027"
+    episodes: int | None = None
+    prequels: tuple[int, ...] = ()
+
+    @property
+    def url(self) -> str:
+        """Link to the anime on MyAnimeList."""
+        return ANIME_URL.format(self.id)
+
+    def display_title(self, prefer_english: bool) -> str:
+        """The title to show: the English one when asked for and known."""
+        if prefer_english and self.title_en:
+            return self.title_en
+        return self.title
+
+
+def parse_anilist_upcoming(raw: Mapping[str, Any]) -> UpcomingAnime | None:
+    """Parse one Media object of an AniList season query. None without a MyAnimeList id."""
+    mal_id = raw.get("idMal")
+    if not isinstance(mal_id, int) or isinstance(mal_id, bool) or mal_id <= 0:
+        return None
+    title = _mapping(raw.get("title"))
+    start_raw = _mapping(raw.get("startDate"))
+    start: date | None = None
+    try:
+        if start_raw.get("year") and start_raw.get("month") and start_raw.get("day"):
+            start = date(_int(start_raw["year"]), _int(start_raw["month"]), _int(start_raw["day"]))
+    except ValueError:
+        start = None
+    season = raw.get("season")
+    year = raw.get("seasonYear")
+    season_label = f"{season.lower()} {year}" if isinstance(season, str) and isinstance(year, int) else None
+    prequels: list[int] = []
+    for edge in _mapping(raw.get("relations")).get("edges") or []:
+        if not isinstance(edge, Mapping) or edge.get("relationType") != "PREQUEL":
+            continue
+        node = _mapping(edge.get("node"))
+        prequel = node.get("idMal")
+        if node.get("type", "ANIME") == "ANIME" and isinstance(prequel, int) and not isinstance(prequel, bool) and prequel > 0:
+            prequels.append(prequel)
+    episodes = _int(raw.get("episodes")) or None
+    return UpcomingAnime(
+        id=mal_id,
+        title=_text(title.get("romaji")) or _text(title.get("english")) or f"#{mal_id}",
+        title_en=_text(title.get("english")),
+        picture=secure_url(_mapping(raw.get("coverImage")).get("large")),
+        media_type=ANILIST_FORMAT.get(str(raw.get("format") or "")),
+        airing_status=ANILIST_STATUS.get(str(raw.get("status") or "")),
+        start=start,
+        season=season_label,
+        episodes=episodes,
+        prequels=tuple(dict.fromkeys(prequels)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NewSeason:
+    """A coming or new season of an anime you completed or are watching."""
+
+    anime: UpcomingAnime
+    prequel: AnimeEntry
+    mine: AnimeEntry | None = None
+
+
+def _followed(entry: AnimeEntry) -> bool:
+    return entry.list_status == COMPLETED or entry.in_watching
+
+
+def find_new_seasons(upcoming: Iterable[UpcomingAnime], entries: Mapping[int, AnimeEntry]) -> list[NewSeason]:
+    """New seasons of anime you completed or are watching, that you are not watching yet.
+
+    A season that is on your list as Plan to watch is still shown (with that status); one
+    you are watching, completed or dropped is left out. The first start date comes first.
+    """
+    found: dict[int, NewSeason] = {}
+    for anime in upcoming:
+        if anime.id in found:
+            continue
+        mine = entries.get(anime.id)
+        if mine is not None and mine.list_status != PLAN_TO_WATCH:
+            continue
+        prequel = next(
+            (entries[pid] for pid in anime.prequels if pid in entries and _followed(entries[pid])), None
+        )
+        if prequel is None:
+            continue
+        found[anime.id] = NewSeason(anime, prequel, mine)
+    return sorted(
+        found.values(),
+        key=lambda item: (item.anime.start or date.max, item.anime.title.lower()),
+    )
+
+
+def new_season_item(item: NewSeason, prefer_english: bool) -> dict[str, Any]:
+    """Compact description of a new season for sensor attributes and the dashboard card."""
+    anime = item.anime
+    return {
+        "id": anime.id,
+        "title": anime.display_title(prefer_english),
+        "picture": anime.picture,
+        "url": anime.url,
+        "media_type": anime.media_type,
+        "airing": anime.airing_status,
+        "start": anime.start.isoformat() if anime.start else None,
+        "season": anime.season,
+        "episodes": anime.episodes,
+        "prequel_id": item.prequel.id,
+        "prequel_title": item.prequel.display_title(prefer_english),
+        "status": item.mine.list_status if item.mine else None,
+        "watched": item.mine.episodes_watched if item.mine else None,
+        "rewatching": False,
+    }
+
+
+def _day_text(day: date, today: date) -> str:
+    text = f"{day:%b} {day.day}"
+    return text if day.year == today.year else f"{text}, {day.year}"
+
+
+def new_season_text(item: NewSeason, prefer_english: bool, today: date) -> str:
+    """One sentence about a new season, for a push message. English, like the other pushes."""
+    anime = item.anime
+    title = anime.display_title(prefer_english)
+    if anime.start is not None and anime.start > today:
+        when = f"starts {_day_text(anime.start, today)}"
+    elif anime.airing_status == CURRENTLY_AIRING:
+        when = "is airing now"
+    elif anime.airing_status == FINISHED_AIRING:
+        when = "is out"
+    elif anime.season:
+        when = f"is coming in {anime.season.title()}"
+    else:
+        when = "is coming"
+    return f"{title} {when}. You watched {item.prequel.display_title(prefer_english)}."
+
+
+def new_seasons_text(items: list[NewSeason], prefer_english: bool) -> str:
+    """One message about several new seasons."""
+    titles = [item.anime.display_title(prefer_english) for item in items]
+    shown = ", ".join(titles[:4])
+    if len(titles) > 4:
+        shown += f" and {len(titles) - 4} more"
+    return f"{len(titles)} new seasons of anime you watched: {shown}."
+
+
+# ---- Buttons in push messages ----
+
+PLAN_ACTION_PREFIX = "ANIME_TRACKER_PLAN"
+
+
+def plan_action(entry_id: str, anime_id: int) -> str:
+    """The id of the Plan to watch button in a new-season push."""
+    return f"{PLAN_ACTION_PREFIX}_{entry_id}_{anime_id}"
+
+
+def parse_plan_action(action: Any) -> tuple[str, int] | None:
+    """(config entry id, anime id) of a Plan to watch button; None for any other action."""
+    prefix = f"{PLAN_ACTION_PREFIX}_"
+    if not isinstance(action, str) or not action.startswith(prefix):
+        return None
+    parts = action[len(prefix) :].rsplit("_", 1)
+    if len(parts) != 2 or not parts[0]:
+        return None
+    try:
+        anime_id = int(parts[1])
+    except ValueError:
+        return None
+    return (parts[0], anime_id) if anime_id > 0 else None
+
+
+# ---- The weekly overview ----
+
+
+def week_snapshot(entries: Iterable[AnimeEntry], manga: Iterable[MangaEntry] | None, since: date) -> dict[str, Any]:
+    """What has been seen and read so far; the overview of next week counts from here. Stored as JSON."""
+    return {
+        "since": since.isoformat(),
+        "anime": {str(entry.id): episodes_seen(entry) for entry in entries},
+        "manga": {str(entry.id): chapters_seen(entry) for entry in manga or ()},
+    }
+
+
+@dataclass(slots=True)
+class WeekSummary:
+    """What was watched and read since the snapshot."""
+
+    episodes: int = 0
+    minutes: int = 0
+    chapters: int = 0
+    top: list[tuple[str, int]] = field(default_factory=list)
+
+
+def week_summary(
+    snapshot: Mapping[str, Any],
+    entries: Iterable[AnimeEntry],
+    manga: Iterable[MangaEntry] | None,
+    prefer_english: bool,
+) -> WeekSummary:
+    """Episodes (with the time they take) and chapters since the snapshot.
+
+    An anime or manga that was not on the list at the snapshot only counts when it was started
+    since then, so adding an old series you finished long ago does not count as this week.
+    """
+    since = str(snapshot.get("since") or "")
+    seen_before = _mapping(snapshot.get("anime"))
+    read_before = _mapping(snapshot.get("manga"))
+    summary = WeekSummary()
+    per_anime: list[tuple[str, int]] = []
+    for entry in entries:
+        before = seen_before.get(str(entry.id))
+        if before is None and not (entry.start_date and since and entry.start_date >= since):
+            continue
+        delta = episodes_seen(entry) - _int(before)
+        if delta <= 0:
+            continue
+        summary.episodes += delta
+        summary.minutes += delta * entry.minutes
+        per_anime.append((entry.display_title(prefer_english), delta))
+    for book in manga or ():
+        before = read_before.get(str(book.id))
+        if before is None and not (book.start_date and since and book.start_date >= since):
+            continue
+        delta = chapters_seen(book) - _int(before)
+        if delta > 0:
+            summary.chapters += delta
+    per_anime.sort(key=lambda item: (-item[1], item[0].lower()))
+    summary.top = per_anime[:3]
+    return summary
+
+
+def week_message(summary: WeekSummary, since: date, today: date) -> dict[str, str] | None:
+    """The push message of the weekly overview; None when nothing was watched or read."""
+    if summary.episodes <= 0 and summary.chapters <= 0:
+        return None
+    parts: list[str] = []
+    if summary.episodes > 0:
+        duration = f"{summary.minutes} min" if summary.minutes < 60 else f"{summary.minutes / 60:.1f} hours"
+        episodes = f"{summary.episodes} episode{'s' if summary.episodes != 1 else ''}"
+        if len(summary.top) == 1:
+            parts.append(f"{episodes} of {summary.top[0][0]} watched ({duration}).")
+        else:
+            parts.append(f"{episodes} watched ({duration}).")
+            parts.append("Most: " + ", ".join(f"{title} ({count})" for title, count in summary.top) + ".")
+    if summary.chapters > 0:
+        parts.append(f"{summary.chapters} manga chapter{'s' if summary.chapters != 1 else ''} read.")
+    title = "Your anime week" if (today - since).days <= 8 else f"Your anime since {_day_text(since, today)}"
+    return {"title": title, "message": " ".join(parts)}
