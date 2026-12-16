@@ -1,5 +1,7 @@
 # Anime Tracker for Home Assistant
 
+<img src="custom_components/anime_tracker/brand/icon.png" alt="Anime Tracker icon" width="96" align="right">
+
 An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) lists: what you
 are watching and reading, how far you are, when the next episodes air, what starts this season, and your
 statistics. Mark episodes and chapters as done from the dashboard card, an automation or a voice assistant,
