@@ -14,7 +14,7 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -38,7 +38,6 @@ const STRINGS = {
     Tomorrow: 'Tomorrow',
     premiere: 'Premiere',
     rewatch: 'Rewatch',
-    your_score: 'Your score',
     days: 'Days',
     episodes: 'Episodes',
     mean: 'Mean score',
@@ -127,7 +126,6 @@ const STRINGS = {
     Tomorrow: 'Morgen',
     premiere: 'Première',
     rewatch: 'Opnieuw',
-    your_score: 'Jouw score',
     days: 'Dagen',
     episodes: 'Afleveringen',
     mean: 'Gem. score',
@@ -317,7 +315,6 @@ const CSS = `
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums; }
-  .score { color: var(--secondary-text-color); white-space: nowrap; }
   .pill { border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; border: 1px solid var(--divider-color); white-space: nowrap; }
   .pill.new { border-color: transparent; background: var(--accent-color, var(--primary-color));
     color: var(--text-accent-color, var(--text-primary-color, #fff)); }
@@ -686,7 +683,7 @@ class AnimeTrackerCard extends HTMLElement {
     const url = httpsUrl(item.url);
     const picture = httpsUrl(item.picture);
     const progress = total ? fill(t.ep_of, { n: watched, t: total }) : fill(t.ep, { n: watched });
-    const score = Number(item.score) > 0 ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    const score = this._rateButton('anime', item, t);
     const pills =
       (behind > 0 ? `<span class="pill new">${esc(fill(item.airing === 'currently_airing' ? t.new_n : t.left_n, { n: behind }))}</span>` : '') +
       (item.rewatching ? `<span class="pill">${esc(t.rewatch)}</span>` : '');
@@ -753,7 +750,7 @@ class AnimeTrackerCard extends HTMLElement {
     const picture = httpsUrl(item.picture);
     const progress = total ? fill(t.ch_of, { n: read, t: total }) : fill(t.ch, { n: read });
     const volumeText = totalVolumes ? fill(t.vol_of, { n: volumes, t: totalVolumes }) : volumes ? fill(t.vol, { n: volumes }) : '';
-    const score = Number(item.score) > 0 ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
+    const score = this._rateButton('manga', item, t);
     const pills = item.rereading ? `<span class="pill">${esc(t.reread)}</span>` : '';
     const status = this._statusSelect('manga', item, t);
     const bar = total
@@ -903,6 +900,15 @@ class AnimeTrackerCard extends HTMLElement {
       </section>`;
   }
 
+  /* The score of an anime or manga: a button that opens the score dialog, with the score or "Rate". */
+  _rateButton(kind, item, t) {
+    const scored = Number(item.score) > 0;
+    const label = fill(scored ? t.rate_change_label : t.rate_add_label, { title: item.title });
+    return `<button class="rate-btn${scored ? '' : ' empty'}" data-action="rate" data-kind="${kind}" data-id="${Number(item.id)}" aria-label="${esc(
+      label
+    )}" title="${esc(label)}">★ ${scored ? esc(Number(item.score)) : esc(t.rate_add)}</button>`;
+  }
+
   _listItem(kind, item, fmt) {
     const t = fmt.t;
     const url = httpsUrl(item.url);
@@ -919,14 +925,7 @@ class AnimeTrackerCard extends HTMLElement {
       else if (total && item.media_type !== 'movie') progress = fill(t.eps, { n: total });
       else if (item.media_type === 'movie') progress = t.movie;
     }
-    const scored = Number(item.score) > 0;
-    let score = scored ? `<span class="score" title="${esc(t.your_score)}">★ ${esc(Number(item.score))}</span>` : '';
-    if (item.status === 'completed') {
-      const label = fill(scored ? t.rate_change_label : t.rate_add_label, { title: item.title });
-      score = `<button class="rate-btn${scored ? '' : ' empty'}" data-action="rate" data-kind="${kind}" data-id="${Number(item.id)}" aria-label="${esc(label)}" title="${esc(label)}">★ ${
-        scored ? esc(Number(item.score)) : esc(t.rate_add)
-      }</button>`;
-    }
+    const score = this._rateButton(kind, item, t);
     return `
       <div class="item">
         <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${

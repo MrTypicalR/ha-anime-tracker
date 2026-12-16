@@ -31,8 +31,8 @@ and get a push message when a new episode is out.
   watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
   Plan to watch), with undo. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
   Completed, and the same for manga), the most recently changed first. When you finish an anime or manga
-  without a score, the card asks for one (1 to 10, or Later); under Completed you give or change a score
-  with one tap. It follows your theme and language (English and Dutch).
+  without a score, the card asks for one (1 to 10, or Later). Every anime and manga has a ★ button to give,
+  change or remove your score. It follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used.
