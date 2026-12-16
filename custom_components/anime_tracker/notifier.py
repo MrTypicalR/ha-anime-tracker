@@ -78,7 +78,9 @@ def notify_services(hass: HomeAssistant, device_ids: Iterable[str]) -> list[str]
         device = registry.async_get(device_id)
         if device is None:
             continue
-        for entry_id in device.config_entries:
+        # Since Home Assistant 2026.12 a device has one config entry; older versions only know the set.
+        entry_ids = [device.config_entry_id] if getattr(device, "config_entry_id", None) else device.config_entries
+        for entry_id in entry_ids:
             entry = hass.config_entries.async_get_entry(entry_id)
             if entry is None or entry.domain != "mobile_app":
                 continue

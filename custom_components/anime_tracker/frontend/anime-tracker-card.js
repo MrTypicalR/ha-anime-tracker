@@ -14,7 +14,7 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
