@@ -10,11 +10,12 @@
  *   max_items: 12         (optional) titles under Watching
  *   upcoming_days: 7      (optional) days under Coming up
  *   season_items: 12      (optional) anime under This season
- *   show_stats, show_watching, show_upcoming, show_reading, show_season: true | false
+ *   show_stats, show_watching, show_upcoming, show_reading, show_list, show_new_seasons, show_season: true | false
+ *   show_year: true | false | always   (optional) the year overview, from 31 December to 31 January
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -130,6 +131,23 @@ const STRINGS = {
     pick_empty_plan: 'Nothing on Plan to watch that is already out.',
     pick_empty_suggested: 'No suggestions for you yet.',
     pick_failed: 'The tips could not be loaded.',
+    catch_time: '{time} to go',
+    catch_until: 'caught up around {date}',
+    catch_never: 'not caught up at this pace',
+    catch_pace: '{n} a week',
+    catch_pace_start: '{n} a week since you started',
+    hours: '{n} hours',
+    minutes: '{n} min',
+    year_title: 'Your {year}',
+    year_episodes: 'Episodes',
+    year_hours: 'Hours',
+    year_completed: 'Completed',
+    year_chapters: 'Chapters',
+    year_most: 'Most watched',
+    year_top: 'Top rated',
+    year_eps: '{n} ep.',
+    year_note: 'Estimated from the start and finish dates on your list. From next year it counts exactly.',
+    cfg_show_year: 'Year overview',
   },
   nl: {
     title: 'Anime',
@@ -243,6 +261,23 @@ const STRINGS = {
     pick_empty_plan: 'Niets op Wil ik zien dat al uit is.',
     pick_empty_suggested: 'Nog geen aanraders voor je.',
     pick_failed: 'De tips konden niet worden geladen.',
+    catch_time: 'nog {time}',
+    catch_until: 'ingehaald rond {date}',
+    catch_never: 'in dit tempo haal je het niet in',
+    catch_pace: '{n} per week',
+    catch_pace_start: '{n} per week sinds je begon',
+    hours: '{n} uur',
+    minutes: '{n} min',
+    year_title: 'Jouw {year}',
+    year_episodes: 'Afleveringen',
+    year_hours: 'Uur',
+    year_completed: 'Voltooid',
+    year_chapters: 'Hoofdstukken',
+    year_most: 'Meest gekeken',
+    year_top: 'Hoogste cijfers',
+    year_eps: '{n} afl.',
+    year_note: 'Geschat uit de begin- en einddata op je lijst. Vanaf volgend jaar telt het precies.',
+    cfg_show_year: 'Jaaroverzicht',
   },
 };
 
@@ -339,6 +374,15 @@ class Fmt {
     return new Intl.DateTimeFormat(this.lang, options).format(date);
   }
 
+  /* A date (YYYY-MM-DD) within two months as "Jan 9", further away as "October 2027". */
+  roughDay(iso) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!match) return '';
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
+    if (date.getTime() - Date.now() < 60 * DAY) return this.calendarDay(iso);
+    return new Intl.DateTimeFormat(this.lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+  }
+
   when(date) {
     const diff = date.getTime() - Date.now();
     if (diff < 36e5) return this._relative.format(Math.max(1, Math.round(diff / 6e4)), 'minute');
@@ -394,6 +438,20 @@ const CSS = `
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;
     color: var(--secondary-text-color); min-height: 18px; }
   .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .catch { font-size: 12px; color: var(--secondary-text-color); line-height: 1.35; }
+  .catch .pace { white-space: nowrap; }
+  .year-head { display: flex; align-items: center; gap: 8px; }
+  .year-head ha-icon { --mdc-icon-size: 20px; color: var(--primary-color); }
+  .year-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; }
+  .year-lists h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color);
+    text-transform: uppercase; letter-spacing: 0.04em; }
+  .rank { display: flex; align-items: center; gap: 10px; padding: 4px 0; min-width: 0; text-decoration: none; }
+  .rank-pic { flex: none; width: 32px; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: var(--divider-color); }
+  .rank-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .rank-title { flex: 1; min-width: 0; font-size: 14px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank:hover .rank-title { text-decoration: underline; }
+  .rank-value { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .year-note { font-size: 12px; color: var(--secondary-text-color); }
   .next.live, .time.live { color: var(--error-color, #db4437); font-weight: 600; }
   .stream { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--primary-color); text-decoration: none; white-space: nowrap; }
   .stream ha-icon { --mdc-icon-size: 16px; }
@@ -616,6 +674,7 @@ class AnimeTrackerCard extends HTMLElement {
             { name: 'show_list', default: true, selector: { boolean: {} } },
             { name: 'show_new_seasons', default: true, selector: { boolean: {} } },
             { name: 'show_season', default: true, selector: { boolean: {} } },
+            { name: 'show_year', default: true, selector: { boolean: {} } },
           ],
         },
         { name: 'entry_id', selector: { config_entry: { integration: DOMAIN } } },
@@ -636,6 +695,7 @@ class AnimeTrackerCard extends HTMLElement {
       show_list: true,
       show_new_seasons: true,
       show_season: true,
+      show_year: true,
       ...(config || {}),
     };
     this._signature = '';
@@ -739,6 +799,7 @@ class AnimeTrackerCard extends HTMLElement {
       sections.push(`<div class="notice">${esc(t.unavailable)}</div>`);
     } else {
       if (this._config.show_stats !== false) sections.push(this._stats(keys, fmt));
+      if (this._config.show_year !== false) sections.push(this._yearSection(keys, fmt));
       if (this._config.show_watching !== false) sections.push(this._watching(items, attrs, fmt));
       if (this._config.show_upcoming !== false) sections.push(this._upcoming(keys, fmt));
       if (this._config.show_reading !== false) sections.push(this._reading(keys, attrs, fmt));
@@ -836,9 +897,74 @@ class AnimeTrackerCard extends HTMLElement {
           <div class="meta"><span>${esc(progress)}</span>${score}${pills}${status}</div>
           ${bar}
           <div class="foot">${next}${stream}</div>
+          ${this._catchUp(item.catch_up, fmt)}
         </div>
         ${button}
       </div>`;
+  }
+
+  /* How long it takes to catch up, and when you are caught up at your pace (from the integration). */
+  _catchUp(info, fmt) {
+    if (!info || !(Number(info.episodes) > 0)) return '';
+    const t = fmt.t;
+    const minutes = Number(info.minutes) || 0;
+    const time = minutes >= 120 ? fill(t.hours, { n: fmt.number(Math.round(minutes / 60), 0) }) : fill(t.minutes, { n: fmt.number(minutes, 0) });
+    const parts = [fill(t.catch_time, { time })];
+    if (info.never) parts.push(t.catch_never);
+    else if (info.until) parts.push(fill(t.catch_until, { date: fmt.roughDay(info.until) }));
+    const pace = info.per_week == null ? NaN : Number(info.per_week);
+    const paceText = Number.isFinite(pace)
+      ? fill(info.source === 'since_start' ? t.catch_pace_start : t.catch_pace, { n: fmt.number(pace, pace < 10 ? 1 : 0) })
+      : '';
+    return `<div class="catch">${esc(parts.join(' · '))}${paceText ? ` <span class="pace">(${esc(paceText)})</span>` : ''}</div>`;
+  }
+
+  /* The year overview: this year on 31 December, the year before in January (or always, if asked). */
+  _yearSection(keys, fmt) {
+    const t = fmt.t;
+    const state = keys.year && this._hass.states[keys.year];
+    if (!state || state.state === 'unavailable' || state.state === 'unknown') return '';
+    const attrs = state.attributes || {};
+    const today = fmt.dayKey(new Date());
+    const current = { ...attrs, episodes: Number(state.state) || 0 };
+    let summary = null;
+    if (this._config.show_year === 'always' || today.slice(5) === '12-31') summary = current;
+    else if (today.slice(5, 7) === '01' && attrs.previous && typeof attrs.previous === 'object') summary = attrs.previous;
+    if (!summary) return '';
+    const stat = (value, label) =>
+      `<div class="stat"><div class="stat-value">${esc(fmt.number(value, 0))}</div><div class="stat-label">${esc(label)}</div></div>`;
+    const chapters = Number(summary.chapters) || 0;
+    const stats =
+      stat(Number(summary.episodes) || 0, t.year_episodes) +
+      stat(Math.round((Number(summary.minutes) || 0) / 60), t.year_hours) +
+      stat(Number(summary.completed) || 0, t.year_completed) +
+      (chapters ? stat(chapters, t.year_chapters) : '');
+    const row = (item, value) => {
+      const url = httpsUrl(item.url);
+      const picture = httpsUrl(item.picture);
+      return `<a class="rank" href="${esc(url)}" target="_blank" rel="noreferrer">
+          <span class="rank-pic">${picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>
+          <span class="rank-title">${esc(item.title)}</span>
+          <span class="rank-value">${esc(value)}</span>
+        </a>`;
+    };
+    const most = (Array.isArray(summary.most_watched) ? summary.most_watched : [])
+      .map((item) => row(item, fill(t.year_eps, { n: fmt.number(Number(item.episodes) || 0, 0) })))
+      .join('');
+    const top = (Array.isArray(summary.top_rated) ? summary.top_rated : []).map((item) => row(item, `★ ${Number(item.score) || ''}`)).join('');
+    const lists =
+      most || top
+        ? `<div class="year-lists">${most ? `<div><h3>${esc(t.year_most)}</h3>${most}</div>` : ''}${
+            top ? `<div><h3>${esc(t.year_top)}</h3>${top}</div>` : ''
+          }</div>`
+        : '';
+    return `
+      <section class="year">
+        <h2 class="year-head"><ha-icon icon="mdi:party-popper"></ha-icon>${esc(fill(t.year_title, { year: summary.year ?? '' }))}</h2>
+        <div class="stats">${stats}</div>
+        ${lists}
+        ${summary.exact ? '' : `<div class="year-note">${esc(t.year_note)}</div>`}
+      </section>`;
   }
 
   _reading(keys, attrs, fmt) {

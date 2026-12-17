@@ -26,6 +26,8 @@ CONF_STREAMING_FIRST: Final = "streaming_first"
 CONF_NEW_SEASONS: Final = "new_seasons"
 CONF_NOTIFY_SEASON: Final = "notify_new_season"
 CONF_WEEKLY: Final = "weekly_summary"
+# A push when the first episode of something on Plan to watch is out.
+CONF_NOTIFY_PREMIERE: Final = "notify_premiere"
 # The streaming service whose link comes first, as AniList names it.
 DEFAULT_STREAMING_FIRST: Final = "Crunchyroll"
 STREAMING_CHOICES: Final = (
@@ -61,6 +63,8 @@ NEW_SEASONS_SINGLE_PUSHES: Final = 3
 # The weekly overview is sent on Sunday at this hour (local time).
 WEEKLY_WEEKDAY: Final = 6
 WEEKLY_HOUR: Final = 20
+# The year overview is sent on 31 December at the same hour; a new year is started just after midnight.
+YEAR_OVERVIEW_DAY: Final = (12, 31)
 
 EVENT_NEW_EPISODE: Final = "new_episode"
 # Fired by the Home Assistant app when a button in a push is pressed.

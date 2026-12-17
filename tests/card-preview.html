@@ -68,11 +68,13 @@
       status: 'watching', rewatching: false, airing: 'currently_airing', media_type: 'tv', watched: 3, total: 10, aired: 5, behind: 2,
       score: null, next_episode: 6, next_airing: at(now + 2 * D + 3 * H), streaming: [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/' }] },
     { id: 21, title: 'One Piece', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', status: 'watching',
-      rewatching: false, airing: 'currently_airing', media_type: 'tv', watched: 1150, total: null, aired: 1151, behind: 1, score: 9,
-      next_episode: 1152, next_airing: at(now + 40 * 6e4), streaming: [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/' }] },
+      rewatching: false, airing: 'currently_airing', media_type: 'tv', watched: 554, total: null, aired: 1151, behind: 597, score: 9,
+      next_episode: 1152, next_airing: at(now + 40 * 6e4), streaming: [{ site: 'Crunchyroll', url: 'https://www.crunchyroll.com/' }],
+      catch_up: { episodes: 597, minutes: 597 * 24, per_week: 14.3, source: 'since_start', until: at(now + 315 * D).slice(0, 10), never: false } },
     { id: 57334, title: 'Dandadan 2nd Season', picture: cover('1386/147327'), url: 'https://myanimelist.net/anime/57334', status: 'watching',
-      rewatching: false, airing: 'finished_airing', media_type: 'tv', watched: 8, total: 12, aired: 12, behind: 4, score: 8,
-      next_episode: null, next_airing: null, streaming: [{ site: 'Netflix', url: 'https://www.netflix.com/' }] },
+      rewatching: false, airing: 'finished_airing', media_type: 'tv', watched: 4, total: 12, aired: 12, behind: 8, score: 8,
+      next_episode: null, next_airing: null, streaming: [{ site: 'Netflix', url: 'https://www.netflix.com/' }],
+      catch_up: { episodes: 8, minutes: 8 * 24, per_week: 6, source: 'recent', until: at(now + 10 * D).slice(0, 10), never: false } },
     { id: 1, title: 'Cowboy Bebop', picture: cover('4/19644'), url: 'https://myanimelist.net/anime/1', status: 'completed',
       rewatching: true, airing: 'finished_airing', media_type: 'tv', watched: 26, total: 26, aired: 26, behind: 0, score: 10,
       next_episode: null, next_airing: null, streaming: [] },
@@ -182,6 +184,19 @@
     }
     const shownNew = newSeasons.filter((item) => !item.status || item.status === 'plan_to_watch');
     add('new_seasons', 'sensor.anime_tracker_nieuwe_seizoenen', shownNew.length, { items: empty ? [] : shownNew, config_entry_id: 'abc' });
+    add('year', 'sensor.anime_tracker_dit_jaar', empty ? 0 : 412, {
+      year: 2026, exact: false, since: '2026-01-01', minutes: 412 * 24, anime: 9, completed: empty ? 0 : 14, chapters: empty ? 0 : 120, manga_completed: 1,
+      most_watched: empty ? [] : [
+        { id: 21, title: 'One Piece', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', episodes: 290 },
+        { id: 57334, title: 'Dandadan 2nd Season', picture: cover('1386/147327'), url: 'https://myanimelist.net/anime/57334', episodes: 24 },
+        { id: 59978, title: 'Sousou no Frieren 2nd Season', picture: cover('1921/154528'), url: 'https://myanimelist.net/anime/59978', episodes: 18 },
+      ],
+      top_rated: empty ? [] : [
+        { id: 1, title: 'Cowboy Bebop', picture: cover('4/19644'), url: 'https://myanimelist.net/anime/1', score: 10 },
+        { id: 21, title: 'One Piece', picture: cover('1244/138851'), url: 'https://myanimelist.net/anime/21', score: 9 },
+      ],
+      previous: null, config_entry_id: 'abc',
+    });
   }
 
   function hass() {
@@ -289,7 +304,7 @@
 
   build();
   document.getElementById('narrow').setConfig({});
-  document.getElementById('wide').setConfig({ title: 'Anime', max_items: 4 });
+  document.getElementById('wide').setConfig({ title: 'Anime', max_items: 4, show_year: 'always' });
   push();
 </script>
 </body>

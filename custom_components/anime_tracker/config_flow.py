@@ -33,6 +33,7 @@ from .const import (
     CONF_NOTIFY,
     CONF_NOTIFY_DEVICES,
     CONF_NOTIFY_PATH,
+    CONF_NOTIFY_PREMIERE,
     CONF_NOTIFY_SEASON,
     CONF_SCAN_INTERVAL,
     CONF_SEASON,
@@ -135,6 +136,7 @@ class MyAnimeListOptionsFlow(OptionsFlow):
                 vol.Required(CONF_NEW_SEASONS, default=True): BooleanSelector(),
                 vol.Required(CONF_NOTIFY, default=False): BooleanSelector(),
                 vol.Required(CONF_NOTIFY_SEASON, default=False): BooleanSelector(),
+                vol.Required(CONF_NOTIFY_PREMIERE, default=False): BooleanSelector(),
                 vol.Required(CONF_WEEKLY, default=False): BooleanSelector(),
                 vol.Optional(CONF_NOTIFY_DEVICES): DeviceSelector(
                     DeviceSelectorConfig(integration="mobile_app", multiple=True)

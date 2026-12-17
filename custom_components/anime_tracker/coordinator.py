@@ -42,6 +42,7 @@ from .const import (
 )
 from .models import (
     COMPLETED,
+    PLAN_TO_WATCH,
     US_ONLY_SITES,
     AnimeEntry,
     MangaEntry,
@@ -53,6 +54,7 @@ from .models import (
     apply_manga_list_status,
     apply_schedules,
     find_new_seasons,
+    has_started,
     season_of,
     seasons_ahead,
     wants_anilist,
@@ -85,6 +87,8 @@ class MyAnimeListData:
     season: SeasonAnime | None = None
     # None when new seasons are switched off.
     new_seasons: tuple[NewSeason, ...] | None = None
+    # Anime on Plan to watch whose first episode has just come out.
+    premieres: tuple[AnimeEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +138,9 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         self._schedules_fetched: datetime | None = None
         self._anilist_failing = False
         self._last_aired: dict[int, int] = {}
+        self._started: dict[int, bool] = {}
+        # What the weekly and yearly overviews keep (see notifier.py); the sensors read the pace and the year from it.
+        self.history: dict[str, Any] = {}
         self._unsub_tick: CALLBACK_TYPE | None = None
         self._failing: set[str] = set()
 
@@ -203,6 +210,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             await self._async_fetch_upcoming(now)
         self._apply_schedules(entries, now)
         new_episodes = self._detect_new_episodes(entries)
+        premieres = self._detect_premieres(entries)
         self._schedule_tick(entries, now)
         by_id = {entry.id: entry for entry in entries}
         return MyAnimeListData(
@@ -210,6 +218,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             entries=by_id,
             updated_at=now,
             new_episodes=new_episodes,
+            premieres=premieres,
             manga=manga,
             season=season,
             new_seasons=self._new_seasons(by_id),
@@ -326,6 +335,22 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         self._last_aired = aired_now
         return tuple(found)
 
+    def _detect_premieres(self, entries: Iterable[AnimeEntry]) -> tuple[AnimeEntry, ...]:
+        """Anime on Plan to watch whose first episode came out since the last check."""
+        found: list[AnimeEntry] = []
+        started_now: dict[int, bool] = {}
+        for entry in entries:
+            if entry.list_status != PLAN_TO_WATCH or not entry.on_list:
+                continue
+            started = has_started(entry)
+            if started is None:
+                continue
+            if started and self._started.get(entry.id) is False:
+                found.append(entry)
+            started_now[entry.id] = started
+        self._started = started_now
+        return tuple(found)
+
     def _schedule_tick(self, entries: Iterable[AnimeEntry], now: datetime) -> None:
         """Recalculate (without asking MyAnimeList) when the next broadcast starts or ends."""
         self.cancel_tick()
@@ -357,8 +382,9 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         entries = list(self.data.entries.values())
         self._apply_schedules(entries, now)
         new_episodes = self._detect_new_episodes(entries)
+        premieres = self._detect_premieres(entries)
         self._schedule_tick(entries, now)
-        self.async_set_updated_data(replace(self.data, new_episodes=new_episodes))
+        self.async_set_updated_data(replace(self.data, new_episodes=new_episodes, premieres=premieres))
 
     async def async_shutdown(self) -> None:
         """Stop the recalculation timer too."""
@@ -403,7 +429,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         if self.data is not None and (entry := self.data.entries.get(anime_id)) is not None:
             apply_list_status(entry, result)
             self.async_set_updated_data(
-                replace(self.data, new_episodes=(), new_seasons=self._new_seasons(self.data.entries))
+                replace(self.data, new_episodes=(), premieres=(), new_seasons=self._new_seasons(self.data.entries))
             )
             return entry
         # A new anime on the list: fetch the list again so it shows up everywhere.
@@ -448,12 +474,14 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         manga = self.data.manga if self.data is not None else None
         if manga is not None and (entry := manga.get(manga_id)) is not None:
             apply_manga_list_status(entry, result)
-            self.async_set_updated_data(replace(self.data, new_episodes=()))
+            self.async_set_updated_data(replace(self.data, new_episodes=(), premieres=()))
             return entry
         entry = await self.async_get_manga(manga_id)
         apply_manga_list_status(entry, result)
         if self.data is not None and self.manga_enabled:
-            self.async_set_updated_data(replace(self.data, new_episodes=(), manga={**(manga or {}), manga_id: entry}))
+            self.async_set_updated_data(
+                replace(self.data, new_episodes=(), premieres=(), manga={**(manga or {}), manga_id: entry})
+            )
         return entry
 
     async def async_search_anime(self, query: str) -> list[AnimeEntry]:

@@ -5,14 +5,22 @@
 An unofficial Home Assistant integration for your [MyAnimeList](https://myanimelist.net) lists: what you
 are watching and reading, how far you are, when the next episodes air, what starts this season, new seasons of
 what you watched, and your statistics. Mark episodes and chapters as done from the dashboard card, an
-automation or a voice assistant, search and add new anime, and get push messages for new episodes, new seasons
-and a weekly overview.
+automation or a voice assistant, search and add new anime, and get push messages for new episodes, new seasons,
+premieres and a weekly and yearly overview.
 
 ## Features
 
 - **Sensors**: Watching (with the list the card uses), Episodes to watch, Next episode (timestamp), Completed,
   Plan to watch, On hold, Days watched, Episodes watched and Mean score. Dropped and Entries on list are
   there too, disabled by default.
+- **This year**: the episodes you watched this year, with the time that took, the anime and manga you
+  completed, the anime you watched most and your highest scores of the year. For the year you install the
+  integration in, this is an estimate from the start and finish dates on your list (MyAnimeList does not
+  keep a count per year); from the next year on it counts exactly.
+- **Catch-up estimate**: for each anime you are at least 5 episodes behind on, the Watching list (and the card)
+  says how many hours of it are left and around which date you are caught up at your own pace. The pace comes
+  from the last weeks you watched it, or else from your start date; one new episode a week is taken into
+  account for anime that are still airing.
 - **Manga** (optional, on by default): Reading (with the list the card uses), Manga completed and Plan to read.
 - **This season** (optional, on by default): the most popular anime that start this season, and which of them
   are on your list.
@@ -28,9 +36,12 @@ and a weekly overview.
   twice, or on a second phone, does nothing more. If MyAnimeList cannot be reached, you get a message.
 - **New-season messages** (optional): a push message when a new season of an anime you watched shows up, with
   a **Plan to watch** button. The first time, one message lists what is known already.
+- **Premiere messages** (optional): a push message on the day the first episode of something on your Plan to
+  watch list is out, with a **Watched ep 1** button and a button that opens your streaming service.
 - **Weekly overview** (optional): every Sunday at 20:00, how many episodes you watched (and how long that
   took) and how many manga chapters you read that week, with the anime you watched most. Nothing is sent for
-  a week without any.
+  a week without any. On 31 December at 20:00 the same option sends your year: episodes, time, completed
+  anime, most watched and highest scores.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
   `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status` and
@@ -45,8 +56,9 @@ and a weekly overview.
   without a score, the card asks for one (1 to 10, or Later). Every anime and manga has a ★ button to give,
   change or remove your score. A search button finds any anime or manga and puts it on Plan to watch or Plan to
   read. A dice button answers "What to watch?" with a random anime from Plan to watch (only what is already
-  out) or from the suggestions, with buttons to start watching it. New seasons show with their start date. It
-  follows your theme and language (English and Dutch).
+  out) or from the suggestions, with buttons to start watching it. New seasons show with their start date.
+  Long anime you are behind on show the catch-up estimate. On 31 December and through January the card shows
+  your year overview. It follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
   IDs of anime you watch or plan to watch are sent, without your user name. When this is off, the weekly
   broadcast slot from MyAnimeList is used. The streaming link of your favourite service comes first
@@ -82,8 +94,10 @@ Options:
 - Message for a new episode: switch it on, choose the phones (with the Home Assistant app), and optionally a
   page to open when the message is tapped, such as `/lovelace/anime`. The message is in English:
   "Frieren: episode 5 is out."
-- Message for a new season and Weekly overview (both off by default) go to the same phones. In English too:
-  "Frieren Season 2 starts Jan 16. You watched Frieren." and "5 episodes watched (2.0 hours)."
+- Message for a new season, Message when something on Plan to watch starts, and Weekly and yearly overview
+  (all off by default) go to the same phones. In English too: "Frieren Season 2 starts Jan 16. You watched
+  Frieren.", "Frieren has started: episode 1 is out. Watch it on Crunchyroll." and "5 episodes watched
+  (2.0 hours)."
 
 
 ## Card
@@ -101,6 +115,7 @@ show_reading: true    # hidden when you read nothing
 show_list: true       # My list, with the search and What to watch? buttons
 show_new_seasons: true  # hidden when there are none
 show_season: true
+show_year: true       # on 31 December and in January; 'always' shows this year all year round
 entry_id: ...         # only with more than one account
 ```
 
@@ -148,8 +163,10 @@ actions:
   anime of that season and the anime that come before them); which of them you watched is worked out in your
   own Home Assistant. Nothing is sent anywhere else.
 - Search terms go to MyAnimeList, with your own login, like a search on its website.
-- The weekly overview keeps the number of episodes and chapters per anime and manga at the start of the
-  week in Home Assistant's storage, nothing else; it is removed with the integration.
+- For the weekly and yearly overview and the catch-up pace, the integration keeps the number of episodes and
+  chapters per anime and manga at the start of the week and of the year, the episodes per anime of the last 8
+  weeks, and last year's overview, in Home Assistant's storage. Nothing else; it is removed with the
+  integration.
 
 ## Not official
 

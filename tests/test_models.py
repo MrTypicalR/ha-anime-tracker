@@ -729,5 +729,157 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(m.week_summary(snapshot, [rewatched], None, False).episodes, 2)
 
 
+class PremiereTests(unittest.TestCase):
+    def test_has_started(self):
+        self.assertTrue(m.has_started(entry(aired_episodes=1)))
+        self.assertFalse(m.has_started(entry(aired_episodes=0, airing_status="currently_airing")))
+        self.assertTrue(m.has_started(entry(airing_status="currently_airing")))
+        self.assertTrue(m.has_started(entry(airing_status="finished_airing")))
+        self.assertFalse(m.has_started(entry(airing_status="not_yet_aired")))
+        self.assertIsNone(m.has_started(entry()))
+
+    def test_text(self):
+        show = entry(title="One Punch Man 3 Part 2", aired_episodes=1, streaming=(("Crunchyroll", "https://cr.example/opm"),))
+        self.assertEqual(
+            m.premiere_text(show, False),
+            "One Punch Man 3 Part 2 has started: episode 1 is out. Watch it on Crunchyroll.",
+        )
+        dropped_at_once = entry(title="Drop", aired_episodes=8)
+        self.assertEqual(m.premiere_text(dropped_at_once, False), "Drop has started: 8 episodes are out.")
+
+
+class YearTests(unittest.TestCase):
+    def test_parse_day(self):
+        self.assertEqual(m.parse_day("2026-05-04"), m.date(2026, 5, 4))
+        self.assertEqual(m.parse_day("2026-05"), m.date(2026, 5, 1))
+        self.assertEqual(m.parse_day("2026"), m.date(2026, 1, 1))
+        self.assertIsNone(m.parse_day(""))
+        self.assertIsNone(m.parse_day("soon"))
+
+    def test_estimate_from_dates(self):
+        entries = [
+            # Started and finished this year: all 12 count.
+            entry(id=1, title="Short", list_status="completed", episodes_watched=12, num_episodes=12, score=9,
+                  episode_minutes=24, start_date="2026-03-01", finish_date="2026-03-20"),
+            # Started two years ago, still watching: only this year's share counts.
+            entry(id=2, title="Long", list_status="watching", episodes_watched=730, episode_minutes=24,
+                  start_date="2025-01-01", updated_at=datetime(2026, 12, 31, 12, tzinfo=UTC)),
+            # Finished last year: nothing.
+            entry(id=3, title="Old", list_status="completed", episodes_watched=24, score=10,
+                  start_date="2025-01-01", finish_date="2025-02-01"),
+            # No start date but finished this year: counts as a whole.
+            entry(id=4, title="Undated", list_status="completed", episodes_watched=13, score=8, finish_date="2026-07"),
+            # No dates at all: unknown, left out.
+            entry(id=5, title="Unknown", list_status="watching", episodes_watched=40),
+        ]
+        books = [m.MangaEntry(id=9, title="Book", list_status="completed", chapters_read=50,
+                              start_date="2026-01-01", finish_date="2026-02-01")]
+        summary = m.year_summary(2026, None, entries, books, False)
+        self.assertFalse(summary["exact"])
+        self.assertEqual(summary["since"], "2026-01-01")
+        self.assertEqual(summary["completed"], 2)
+        self.assertEqual(summary["manga_completed"], 1)
+        self.assertEqual(summary["chapters"], 50)
+        long_share = round(730 * 365 / 730)
+        self.assertEqual(summary["episodes"], 12 + long_share + 13)
+        self.assertEqual([item["title"] for item in summary["most_watched"]], ["Long", "Undated", "Short"])
+        top = [(item["title"], item["score"]) for item in summary["top_rated"]]
+        self.assertEqual(top, [("Short", 9), ("Undated", 8)])
+        message = m.year_message(summary)
+        self.assertEqual(message["title"], "Your 2026 in anime")
+        self.assertTrue(message["message"].startswith(f"About {summary['episodes']} episodes watched ("))
+        self.assertIn("2 anime completed.", message["message"])
+        self.assertIn("Most watched: Long (365), Undated (13), Short (12).", message["message"])
+        self.assertIn("Top rated: Short (9), Undated (8).", message["message"])
+        self.assertTrue(message["message"].endswith("50 manga chapters read and 1 manga completed."))
+
+    def test_exact_with_snapshot(self):
+        before = [entry(id=1, title="Long", list_status="watching", episodes_watched=100, episode_minutes=24)]
+        snapshot = m.week_snapshot(before, None, m.date(2027, 1, 1))
+        self.assertTrue(m.year_is_exact(snapshot, 2027))
+        self.assertFalse(m.year_is_exact(snapshot, 2026))
+        self.assertFalse(m.year_is_exact(m.week_snapshot(before, None, m.date(2027, 3, 1)), 2027))
+        after = [
+            entry(id=1, title="Long", list_status="watching", episodes_watched=130, episode_minutes=24),
+            entry(id=2, title="New", list_status="completed", episodes_watched=12, num_episodes=12, score=7,
+                  start_date="2027-02-01", finish_date="2027-02-14"),
+        ]
+        summary = m.year_summary(2027, snapshot, after, None, False)
+        self.assertTrue(summary["exact"])
+        self.assertEqual(summary["episodes"], 42)
+        self.assertEqual(summary["minutes"], 42 * 24)
+        self.assertIsNone(summary["chapters"])
+        message = m.year_message(summary)
+        self.assertTrue(message["message"].startswith("42 episodes watched (17 hours). 1 anime completed."))
+
+    def test_nothing(self):
+        self.assertIsNone(m.year_message(m.year_summary(2026, None, [], None, False)))
+
+
+class CatchUpTests(unittest.TestCase):
+    TODAY = m.date(2026, 12, 20)
+
+    def periods(self, counts):
+        """Weekly periods ending on TODAY with these episode counts for anime 1."""
+        found = []
+        for index, count in enumerate(counts):
+            until = self.TODAY - timedelta(days=7 * (len(counts) - 1 - index))
+            found.append({"since": (until - timedelta(days=7)).isoformat(), "until": until.isoformat(),
+                          "anime": {"1": count} if count else {}})
+        return found
+
+    def test_hardly_behind(self):
+        self.assertIsNone(m.catch_up(entry(aired_episodes=4, episodes_watched=0), [], self.TODAY))
+        self.assertIsNone(m.catch_up(entry(), [], self.TODAY))
+
+    def test_recent_pace(self):
+        show = entry(aired_episodes=100, episodes_watched=40, episode_minutes=24, airing_status="finished_airing")
+        info = m.catch_up(show, self.periods([14, 14]), self.TODAY)
+        self.assertEqual(info["episodes"], 60)
+        self.assertEqual(info["minutes"], 60 * 24)
+        self.assertEqual(info["per_week"], 14.0)
+        self.assertEqual(info["source"], "recent")
+        self.assertEqual(info["until"], (self.TODAY + timedelta(days=30)).isoformat())
+        self.assertFalse(info["never"])
+
+    def test_airing_takes_one_a_week(self):
+        show = entry(aired_episodes=100, episodes_watched=40, airing_status="currently_airing")
+        info = m.catch_up(show, self.periods([7, 7]), self.TODAY)
+        self.assertEqual(info["until"], (self.TODAY + timedelta(days=70)).isoformat())
+        slow = m.catch_up(show, self.periods([1, 0]), self.TODAY)
+        self.assertTrue(slow["never"])
+        self.assertIsNone(slow["until"])
+
+    def test_since_start_when_too_few_weeks(self):
+        show = entry(aired_episodes=1150, episodes_watched=560, start_date="2025-12-20",
+                     airing_status="currently_airing")
+        info = m.catch_up(show, self.periods([20]), self.TODAY)
+        self.assertEqual(info["source"], "since_start")
+        self.assertAlmostEqual(info["per_week"], round(560 / 365 * 7, 1))
+        self.assertIsNotNone(info["until"])
+        unknown = m.catch_up(entry(aired_episodes=50, episodes_watched=10), [], self.TODAY)
+        self.assertIsNone(unknown["per_week"])
+        self.assertIsNone(unknown["source"])
+        self.assertIsNone(unknown["until"])
+        self.assertFalse(unknown["never"])
+
+    def test_weeks_before_the_start_do_not_count(self):
+        show = entry(aired_episodes=50, episodes_watched=10, start_date="2026-12-10")
+        self.assertIsNone(m.recent_pace(self.periods([0, 0, 10]), show))
+        self.assertEqual(m.recent_pace(self.periods([0, 10, 10]), entry(start_date="2026-12-06")), 10.0)
+        # Started halfway through a week: only the days since the start count.
+        self.assertAlmostEqual(m.recent_pace(self.periods([5, 10, 10]), entry(start_date="2026-12-01")), 25 / 19 * 7)
+
+    def test_periods_are_kept_short(self):
+        before = [entry(id=1, episodes_watched=3)]
+        snapshot = m.week_snapshot(before, None, m.date(2026, 12, 13))
+        period = m.pace_period(snapshot, [entry(id=1, episodes_watched=8)], self.TODAY)
+        self.assertEqual(period, {"since": "2026-12-13", "until": "2026-12-20", "anime": {"1": 5}})
+        kept = []
+        for _ in range(m.PACE_PERIODS + 3):
+            kept = m.add_pace_period(kept, period)
+        self.assertEqual(len(kept), m.PACE_PERIODS)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -22,7 +22,8 @@
       "manga_completed": { "default": "mdi:book-check-outline" },
       "plan_to_read": { "default": "mdi:book-clock-outline" },
       "season": { "default": "mdi:calendar-star-outline" },
-      "new_seasons": { "default": "mdi:movie-open-plus-outline" }
+      "new_seasons": { "default": "mdi:movie-open-plus-outline" },
+      "year": { "default": "mdi:party-popper" }
     }
   },
   "services": {

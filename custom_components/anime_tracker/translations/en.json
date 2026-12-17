@@ -46,7 +46,8 @@
           "new_seasons": "New seasons of anime you watched",
           "notify_new_episode": "Message for a new episode",
           "notify_new_season": "Message for a new season",
-          "weekly_summary": "Weekly overview",
+          "notify_premiere": "Message when something on Plan to watch starts",
+          "weekly_summary": "Weekly and yearly overview",
           "notify_devices": "Phones",
           "notify_open_path": "Page to open"
         },
@@ -60,7 +61,8 @@
           "new_seasons": "Show the coming seasons and sequels of anime you completed or are watching. AniList is asked for the anime of this season and the next two; nothing about you is sent.",
           "notify_new_episode": "Send a push message when a new episode is out of an anime you are watching and have not seen yet.",
           "notify_new_season": "Send a push message when a new season of an anime you watched is announced, with a Plan to watch button. Needs New seasons.",
-          "weekly_summary": "Every Sunday at 20:00, send how many episodes (and hours) you watched and chapters you read that week. Nothing is sent for a week without any.",
+          "notify_premiere": "Send a push message when the first episode is out of an anime on your Plan to watch list, with a Watched button and a link to the streaming service. Uses the broadcast times from AniList when they are on.",
+          "weekly_summary": "Every Sunday at 20:00, send how many episodes (and hours) you watched and chapters you read that week; on 31 December at 20:00, the same for the whole year, with your most watched and best rated anime. Nothing is sent when there is nothing to tell.",
           "notify_devices": "The phones with the Home Assistant app that get the message.",
           "notify_open_path": "Optional: the dashboard page that opens when you tap the message, such as /lovelace/anime."
         }
@@ -133,6 +135,9 @@
       },
       "new_seasons": {
         "name": "New seasons"
+      },
+      "year": {
+        "name": "This year"
       }
     }
   },

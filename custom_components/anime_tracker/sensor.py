@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -29,6 +29,7 @@ from .models import (
     AnimeEntry,
     MangaEntry,
     card_item,
+    catch_up,
     manga_card_item,
     manga_status_counts,
     new_season_item,
@@ -41,6 +42,7 @@ from .models import (
     upcoming_airings,
     upcoming_item,
     watching_sorted,
+    year_summary,
 )
 
 PARALLEL_UPDATES = 0
@@ -65,10 +67,17 @@ def _count(status: str) -> Callable[[MyAnimeListCoordinator], int]:
     return lambda coordinator: status_counts(_entries(coordinator))[status]
 
 
+def _watching_item(entry: AnimeEntry, coordinator: MyAnimeListCoordinator, today: date) -> dict[str, Any]:
+    item = card_item(entry, coordinator.prefer_english)
+    item["catch_up"] = catch_up(entry, coordinator.history.get("periods") or (), today)
+    return item
+
+
 def _watching_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
     data = coordinator.data
+    today = dt_util.now().date()
     return {
-        "items": [card_item(entry, coordinator.prefer_english) for entry in watching_sorted(data.entries.values())],
+        "items": [_watching_item(entry, coordinator, today) for entry in watching_sorted(data.entries.values())],
         "user": data.user.name,
         "profile_url": data.user.profile_url,
         "config_entry_id": coordinator.config_entry.entry_id,
@@ -182,6 +191,24 @@ def _new_seasons_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
     }
 
 
+def _year(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
+    """This year so far; exact when the integration was there from the first days of the year."""
+    year = dt_util.now().year
+    snapshot = coordinator.history.get("year")
+    if not (isinstance(snapshot, dict) and str(snapshot.get("since") or "").startswith(f"{year}-")):
+        snapshot = None
+    return year_summary(year, snapshot, _entries(coordinator), _manga(coordinator), coordinator.prefer_english)
+
+
+def _year_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
+    attrs = _year(coordinator)
+    attrs.pop("episodes", None)
+    previous = coordinator.history.get("year_result")
+    attrs["previous"] = previous if isinstance(previous, dict) and previous.get("year") == attrs["year"] - 1 else None
+    attrs["config_entry_id"] = coordinator.config_entry.entry_id
+    return attrs
+
+
 SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
     MyAnimeListSensorDescription(
         key="watching",
@@ -279,6 +306,11 @@ SENSORS: tuple[MyAnimeListSensorDescription, ...] = (
         attrs_fn=_new_seasons_attrs,
         feature="new_seasons",
     ),
+    MyAnimeListSensorDescription(
+        key="year",
+        value_fn=lambda coordinator: _year(coordinator)["episodes"],
+        attrs_fn=_year_attrs,
+    ),
 )
 
 
@@ -312,7 +344,27 @@ class MyAnimeListSensor(MyAnimeListEntity, SensorEntity):
     entity_description: MyAnimeListSensorDescription
     # The lists for the card change often and are large; keep them out of the database.
     _unrecorded_attributes = frozenset(
-        {"items", "upcoming", "user", "profile_url", "config_entry_id", "url", "picture", "season", "year"}
+        {
+            "items",
+            "upcoming",
+            "user",
+            "profile_url",
+            "config_entry_id",
+            "url",
+            "picture",
+            "season",
+            "year",
+            "exact",
+            "since",
+            "minutes",
+            "anime",
+            "completed",
+            "chapters",
+            "manga_completed",
+            "most_watched",
+            "top_rated",
+            "previous",
+        }
     )
 
     def __init__(self, coordinator: MyAnimeListCoordinator, description: MyAnimeListSensorDescription) -> None:

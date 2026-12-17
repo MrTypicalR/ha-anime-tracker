@@ -46,7 +46,8 @@
           "new_seasons": "Nieuwe seizoenen van anime die je keek",
           "notify_new_episode": "Melding bij een nieuwe aflevering",
           "notify_new_season": "Melding bij een nieuw seizoen",
-          "weekly_summary": "Weekoverzicht",
+          "notify_premiere": "Melding als iets van Wil ik zien begint",
+          "weekly_summary": "Week- en jaaroverzicht",
           "notify_devices": "Telefoons",
           "notify_open_path": "Pagina om te openen"
         },
@@ -60,7 +61,8 @@
           "new_seasons": "Laat de komende seizoenen en vervolgen zien van anime die je hebt afgekeken of nu kijkt. AniList wordt gevraagd naar de anime van dit seizoen en de twee daarna; er wordt niets over jou verstuurd.",
           "notify_new_episode": "Stuur een pushmelding als er een nieuwe aflevering uit is van een anime die je kijkt en nog niet gezien hebt.",
           "notify_new_season": "Stuur een pushmelding als er een nieuw seizoen is aangekondigd van een anime die je keek, met een knop Plan to watch. Werkt alleen met Nieuwe seizoenen aan.",
-          "weekly_summary": "Stuur elke zondag om 20:00 hoeveel afleveringen (en uren) je die week keek en hoeveel hoofdstukken je las. In een week zonder niets komt er geen melding.",
+          "notify_premiere": "Stuur een pushmelding als de eerste aflevering uit is van een anime op je lijst Wil ik zien, met een knop Watched en een link naar de streamingdienst. Gebruikt de uitzendtijden van AniList als die aan staan.",
+          "weekly_summary": "Stuur elke zondag om 20:00 hoeveel afleveringen (en uren) je die week keek en hoeveel hoofdstukken je las; op 31 december om 20:00 hetzelfde over het hele jaar, met je meest gekeken en best beoordeelde anime. Als er niets te melden is, komt er geen melding.",
           "notify_devices": "De telefoons met de Home Assistant-app die de melding krijgen.",
           "notify_open_path": "Optioneel: de dashboardpagina die opent als je op de melding tikt, zoals /lovelace/anime."
         }
@@ -133,6 +135,9 @@
       },
       "new_seasons": {
         "name": "Nieuwe seizoenen"
+      },
+      "year": {
+        "name": "Dit jaar"
       }
     }
   },

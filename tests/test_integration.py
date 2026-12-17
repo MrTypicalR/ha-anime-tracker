@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -387,10 +387,106 @@ async def test_weekly_overview(hass: HomeAssistant, client) -> None:
     assert calls[0].data["title"] == "Your anime week"
     assert calls[0].data["message"] == "2 episodes of Finished show watched (48 min)."
 
+    # The week is kept for the pace in the card.
+    assert entry.runtime_data.history["periods"][-1]["anime"] == {"10": 2}
+
     # A week without anything: no message.
     async_fire_time_changed(hass, sunday + timedelta(days=7))
     await hass.async_block_till_done()
     assert len(calls) == 1
+
+
+async def test_weeks_kept_without_messages(hass: HomeAssistant, client) -> None:
+    """The weeks are kept for the pace also when the weekly overview is off."""
+    entry = await setup_entry(hass)
+    now = dt_util.now()
+    sunday = (now + timedelta(days=(6 - now.weekday()) % 7)).replace(hour=20, minute=0, second=0, microsecond=0)
+    if sunday <= now:
+        sunday += timedelta(days=7)
+    async_fire_time_changed(hass, sunday)
+    await hass.async_block_till_done()
+    assert len(entry.runtime_data.history["periods"]) == 1
+
+
+async def test_premiere(hass: HomeAssistant, client) -> None:
+    """Something on Plan to watch starts: one message with a Watched button."""
+    device_id, calls = add_phone(hass)
+    entry = await setup_entry(hass, notify_premiere=True, notify_devices=[device_id])
+    assert calls == []
+
+    def started() -> list[AnimeEntry]:
+        shows = anime_list()
+        shows[1] = replace(shows[1], airing_status="currently_airing")
+        return shows
+
+    client["async_get_list"].side_effect = started
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert calls[0].data["title"] == "First episode"
+    assert calls[0].data["message"] == "Season show has started: episode 1 is out."
+    assert calls[0].data["data"]["actions"] == [
+        {"action": f"ANIME_TRACKER_WATCHED_{entry.entry_id}_20_1", "title": "Watched ep 1"}
+    ]
+
+    # Once only.
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+async def test_catch_up_and_year(hass: HomeAssistant, client) -> None:
+    """The watching items say how far behind you are; the year sensor counts this year."""
+    year = dt_util.now().year
+
+    def dated() -> list[AnimeEntry]:
+        return [
+            *anime_list(),
+            AnimeEntry(id=70, title="Done this year", list_status="completed", episodes_watched=12, num_episodes=12,
+                       score=9, episode_minutes=24, start_date=f"{year}-01-02", finish_date=f"{year}-01-20"),
+        ]
+
+    client["async_get_list"].side_effect = dated
+    await setup_entry(hass)
+    items = hass.states.get("sensor.anime_tracker_watching").attributes["items"]
+    finished = next(item for item in items if item["id"] == 10)
+    assert finished["catch_up"]["episodes"] == 9
+    assert finished["catch_up"]["until"] is None
+    state = hass.states.get("sensor.anime_tracker_this_year")
+    # In the first week of January the year counts exactly from now on, so nothing yet.
+    exact = dt_util.now().timetuple().tm_yday <= 7
+    assert state.state == ("0" if exact else "12")
+    assert state.attributes["year"] == year
+    assert state.attributes["completed"] == 1
+    assert state.attributes["top_rated"][0]["title"] == "Done this year"
+    assert state.attributes["previous"] is None
+
+
+async def test_year_overview(hass: HomeAssistant, client) -> None:
+    """On 31 December at 20:00 the overview of the year is sent."""
+    device_id, calls = add_phone(hass)
+    year = dt_util.now().year
+
+    def dated() -> list[AnimeEntry]:
+        return [
+            *anime_list(),
+            AnimeEntry(id=70, title="Done this year", list_status="completed", episodes_watched=12, num_episodes=12,
+                       score=9, episode_minutes=24, start_date=f"{year}-01-02", finish_date=f"{year}-01-20"),
+        ]
+
+    client["async_get_list"].side_effect = dated
+    await setup_entry(hass, weekly_summary=True, notify_devices=[device_id])
+    moment = datetime(year, 12, 31, 20, 0, 0, tzinfo=dt_util.get_default_time_zone())
+    if moment <= dt_util.now():
+        moment = moment.replace(year=year + 1)
+    async_fire_time_changed(hass, moment)
+    await hass.async_block_till_done()
+    years = [call for call in calls if call.data["title"].endswith(" in anime")]
+    assert len(years) == 1
+    assert years[0].data["title"] == f"Your {year} in anime"
+    assert "1 anime completed. " in years[0].data["message"]
+    if dt_util.now().timetuple().tm_yday > 7:
+        assert years[0].data["message"].startswith("About 12 episodes watched (4.8 hours). 1 anime completed.")
 
 
 async def test_options_flow(hass: HomeAssistant, client) -> None:
@@ -416,4 +512,5 @@ async def test_options_flow(hass: HomeAssistant, client) -> None:
     assert entry.options["season"] is False
     assert entry.options["streaming_first"] == "Crunchyroll"
     assert entry.options["weekly_summary"] is False
+    assert entry.options["notify_premiere"] is False
     await hass.async_block_till_done()

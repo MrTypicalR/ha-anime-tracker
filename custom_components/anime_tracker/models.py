@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+import math
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
@@ -1148,6 +1149,40 @@ def week_snapshot(entries: Iterable[AnimeEntry], manga: Iterable[MangaEntry] | N
     }
 
 
+def anime_deltas(snapshot: Mapping[str, Any], entries: Iterable[AnimeEntry]) -> dict[int, int]:
+    """Episodes seen per anime since the snapshot, rewatches included.
+
+    An anime that was not on the list at the snapshot only counts when it was started since
+    then, so adding an old series you finished long ago does not count as watched now.
+    """
+    since = str(snapshot.get("since") or "")
+    seen_before = _mapping(snapshot.get("anime"))
+    found: dict[int, int] = {}
+    for entry in entries:
+        before = seen_before.get(str(entry.id))
+        if before is None and not (entry.start_date and since and entry.start_date >= since):
+            continue
+        delta = episodes_seen(entry) - _int(before)
+        if delta > 0:
+            found[entry.id] = delta
+    return found
+
+
+def manga_deltas(snapshot: Mapping[str, Any], manga: Iterable[MangaEntry]) -> dict[int, int]:
+    """Chapters read per manga since the snapshot, rereads included; the same rule as anime_deltas."""
+    since = str(snapshot.get("since") or "")
+    read_before = _mapping(snapshot.get("manga"))
+    found: dict[int, int] = {}
+    for book in manga:
+        before = read_before.get(str(book.id))
+        if before is None and not (book.start_date and since and book.start_date >= since):
+            continue
+        delta = chapters_seen(book) - _int(before)
+        if delta > 0:
+            found[book.id] = delta
+    return found
+
+
 @dataclass(slots=True)
 class WeekSummary:
     """What was watched and read since the snapshot."""
@@ -1169,28 +1204,16 @@ def week_summary(
     An anime or manga that was not on the list at the snapshot only counts when it was started
     since then, so adding an old series you finished long ago does not count as this week.
     """
-    since = str(snapshot.get("since") or "")
-    seen_before = _mapping(snapshot.get("anime"))
-    read_before = _mapping(snapshot.get("manga"))
+    entries = list(entries)
+    by_id = {entry.id: entry for entry in entries}
     summary = WeekSummary()
     per_anime: list[tuple[str, int]] = []
-    for entry in entries:
-        before = seen_before.get(str(entry.id))
-        if before is None and not (entry.start_date and since and entry.start_date >= since):
-            continue
-        delta = episodes_seen(entry) - _int(before)
-        if delta <= 0:
-            continue
+    for anime_id, delta in anime_deltas(snapshot, entries).items():
+        entry = by_id[anime_id]
         summary.episodes += delta
         summary.minutes += delta * entry.minutes
         per_anime.append((entry.display_title(prefer_english), delta))
-    for book in manga or ():
-        before = read_before.get(str(book.id))
-        if before is None and not (book.start_date and since and book.start_date >= since):
-            continue
-        delta = chapters_seen(book) - _int(before)
-        if delta > 0:
-            summary.chapters += delta
+    summary.chapters = sum(manga_deltas(snapshot, manga or ()).values())
     per_anime.sort(key=lambda item: (-item[1], item[0].lower()))
     summary.top = per_anime[:3]
     return summary
@@ -1213,3 +1236,294 @@ def week_message(summary: WeekSummary, since: date, today: date) -> dict[str, st
         parts.append(f"{summary.chapters} manga chapter{'s' if summary.chapters != 1 else ''} read.")
     title = "Your anime week" if (today - since).days <= 8 else f"Your anime since {_day_text(since, today)}"
     return {"title": title, "message": " ".join(parts)}
+
+
+def _duration(minutes: int) -> str:
+    """A watch time for a push message: minutes, hours or days."""
+    if minutes < 60:
+        return f"{minutes} min"
+    hours = minutes / 60
+    if hours < 48:
+        return f"{hours:.1f} hours" if hours < 10 else f"{round(hours)} hours"
+    return f"{minutes / 1440:.1f} days"
+
+
+# ---- The first episode of something on Plan to watch ----
+
+
+def has_started(entry: AnimeEntry) -> bool | None:
+    """Whether the first episode is out; None when that is not known."""
+    if entry.aired_episodes is not None:
+        return entry.aired_episodes >= 1
+    if entry.airing_status in (CURRENTLY_AIRING, FINISHED_AIRING):
+        return True
+    if entry.airing_status == NOT_YET_AIRED:
+        return False
+    return None
+
+
+def premiere_text(entry: AnimeEntry, prefer_english: bool) -> str:
+    """The push text when something on Plan to watch has started. English, like the other pushes."""
+    title = entry.display_title(prefer_english)
+    aired = entry.aired_episodes or 1
+    out = "episode 1 is out" if aired <= 1 else f"{aired} episodes are out"
+    text = f"{title} has started: {out}."
+    if entry.streaming:
+        text += f" Watch it on {entry.streaming[0][0]}."
+    return text
+
+
+# ---- The year overview ----
+
+# A snapshot taken this many days into the year still counts the whole year exactly.
+YEAR_EXACT_DAYS = 7
+YEAR_TOP = 3
+
+
+def parse_day(value: str | None) -> date | None:
+    """A date from a list; MyAnimeList may give only a year, or a year and a month."""
+    if not value:
+        return None
+    parts = str(value).split("-")
+    try:
+        year = int(parts[0])
+        month = int(parts[1]) if len(parts) > 1 else 1
+        day = int(parts[2]) if len(parts) > 2 else 1
+        return date(year, month, day)
+    except (ValueError, IndexError):
+        return None
+
+
+def _share_in_year(count: int, start: date, end: date, year: int) -> int:
+    """The part of count that falls in the year, spread evenly from start to end (both days included)."""
+    if end < start:
+        start, end = end, start
+    overlap = (min(end, date(year, 12, 31)) - max(start, date(year, 1, 1))).days + 1
+    if overlap <= 0:
+        return 0
+    return round(count * overlap / ((end - start).days + 1))
+
+
+def _estimate_in_year(
+    progress: int, start_text: str | None, finish_text: str | None, updated_at: datetime | None, year: int
+) -> int:
+    """How much of the progress on the list was made in the year, judged by its start and finish dates.
+
+    Spread evenly from the start date to the finish date (or the last change). Without a start
+    date only something finished in the year counts, as a whole. Rewatches are left out.
+    """
+    if progress <= 0:
+        return 0
+    finish = parse_day(finish_text)
+    end = finish or (updated_at.date() if updated_at else None)
+    if end is None:
+        return 0
+    start = parse_day(start_text)
+    if start is None:
+        return progress if finish is not None and finish.year == year else 0
+    return _share_in_year(progress, start, end, year)
+
+
+def year_is_exact(snapshot: Mapping[str, Any] | None, year: int) -> bool:
+    """Whether a snapshot was taken early enough in the year to count it exactly."""
+    since = parse_day(str(snapshot.get("since") or "")) if snapshot else None
+    return since is not None and since.year == year and since.timetuple().tm_yday <= YEAR_EXACT_DAYS
+
+
+def year_summary(
+    year: int,
+    snapshot: Mapping[str, Any] | None,
+    entries: Iterable[AnimeEntry],
+    manga: Iterable[MangaEntry] | None,
+    prefer_english: bool,
+) -> dict[str, Any]:
+    """What you watched and read in a year. Stored as JSON, and shown by the card.
+
+    With a snapshot from the first days of the year the counts are exact. Otherwise (the year
+    the integration was added) they are estimated from the start and finish dates on your list.
+    """
+    entries = list(entries)
+    books = list(manga) if manga is not None else None
+    exact = year_is_exact(snapshot, year)
+    if exact and snapshot is not None:
+        episodes_by = anime_deltas(snapshot, entries)
+        chapters_by = manga_deltas(snapshot, books or ())
+    else:
+        episodes_by = {}
+        for entry in entries:
+            count = _estimate_in_year(
+                entry.episodes_watched, entry.start_date, entry.finish_date, entry.updated_at, year
+            )
+            if count > 0:
+                episodes_by[entry.id] = count
+        chapters_by = {}
+        for book in books or ():
+            count = _estimate_in_year(book.chapters_read, book.start_date, book.finish_date, book.updated_at, year)
+            if count > 0:
+                chapters_by[book.id] = count
+    by_id = {entry.id: entry for entry in entries}
+    prefix = f"{year}-"
+
+    def finished(item: AnimeEntry | MangaEntry) -> bool:
+        return item.list_status == COMPLETED and ((item.finish_date or "") + "-").startswith(prefix)
+
+    def describe(entry: AnimeEntry, **extra: Any) -> dict[str, Any]:
+        return {
+            "id": entry.id,
+            "title": entry.display_title(prefer_english),
+            "picture": entry.picture_large or entry.picture,
+            "url": entry.url,
+            **extra,
+        }
+
+    completed = [entry for entry in entries if finished(entry)]
+    watched = sorted(
+        ((by_id[anime_id], count) for anime_id, count in episodes_by.items()),
+        key=lambda pair: (-pair[1], pair[0].title.lower()),
+    )
+    rated = sorted(
+        (entry for entry in completed if entry.score > 0), key=lambda entry: (-entry.score, entry.title.lower())
+    )
+    return {
+        "year": year,
+        "exact": exact,
+        "since": str(snapshot.get("since")) if exact and snapshot is not None else f"{year}-01-01",
+        "episodes": sum(episodes_by.values()),
+        "minutes": sum(count * by_id[anime_id].minutes for anime_id, count in episodes_by.items()),
+        "anime": len(episodes_by),
+        "completed": len(completed),
+        "chapters": None if books is None else sum(chapters_by.values()),
+        "manga_completed": None if books is None else sum(1 for book in books if finished(book)),
+        "most_watched": [describe(entry, episodes=count) for entry, count in watched[:YEAR_TOP]],
+        "top_rated": [describe(entry, score=entry.score) for entry in rated[:YEAR_TOP]],
+    }
+
+
+def year_message(summary: Mapping[str, Any]) -> dict[str, str] | None:
+    """The push message of the year overview; None when nothing was watched, read or completed."""
+    episodes = _int(summary.get("episodes"))
+    completed = _int(summary.get("completed"))
+    chapters = _int(summary.get("chapters"))
+    manga_completed = _int(summary.get("manga_completed"))
+    if not (episodes or completed or chapters or manga_completed):
+        return None
+    parts: list[str] = []
+    if episodes:
+        about = "" if summary.get("exact") else "About "
+        plural = "s" if episodes != 1 else ""
+        parts.append(f"{about}{episodes} episode{plural} watched ({_duration(_int(summary.get('minutes')))}).")
+    if completed:
+        parts.append(f"{completed} anime completed.")
+    most = [item for item in summary.get("most_watched") or () if isinstance(item, Mapping)]
+    if most:
+        names = ", ".join(f"{item.get('title')} ({item.get('episodes')})" for item in most)
+        parts.append(f"Most watched: {names}.")
+    rated = [item for item in summary.get("top_rated") or () if isinstance(item, Mapping)]
+    if rated:
+        parts.append("Top rated: " + ", ".join(f"{item.get('title')} ({item.get('score')})" for item in rated) + ".")
+    reading: list[str] = []
+    if chapters:
+        reading.append(f"{chapters} manga chapter{'s' if chapters != 1 else ''} read")
+    if manga_completed:
+        reading.append(f"{manga_completed} manga completed")
+    if reading:
+        text = " and ".join(reading)
+        parts.append(text[0].upper() + text[1:] + ".")
+    return {"title": f"Your {summary.get('year')} in anime", "message": " ".join(parts)}
+
+
+# ---- Catching up ----
+
+# Shown from this many episodes behind.
+CATCH_UP_MIN = 5
+# The recent pace needs at least this many days of weekly overviews, and uses at most this many weeks.
+PACE_MIN_DAYS = 14
+PACE_PERIODS = 8
+# A date further away than this is shown as "not at this pace".
+CATCH_UP_MAX_DAYS = 20 * 365
+
+
+def pace_period(snapshot: Mapping[str, Any], entries: Iterable[AnimeEntry], until: date) -> dict[str, Any]:
+    """The episodes per anime of one week (from the snapshot until now), kept to work out your pace."""
+    return {
+        "since": str(snapshot.get("since") or until.isoformat()),
+        "until": until.isoformat(),
+        "anime": {str(anime_id): count for anime_id, count in anime_deltas(snapshot, entries).items()},
+    }
+
+
+def add_pace_period(periods: Iterable[Any], period: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The kept weeks with a new one added; only the last PACE_PERIODS are kept."""
+    kept = [dict(item) for item in periods if isinstance(item, Mapping)]
+    kept.append(dict(period))
+    return kept[-PACE_PERIODS:]
+
+
+def recent_pace(periods: Iterable[Any], entry: AnimeEntry) -> float | None:
+    """Episodes per week of an anime over the last weeks; None with less than PACE_MIN_DAYS to go by.
+
+    Days before you started the anime do not count.
+    """
+    started = parse_day(entry.start_date)
+    days = 0
+    episodes = 0
+    for period in list(periods)[-PACE_PERIODS:]:
+        if not isinstance(period, Mapping):
+            continue
+        since, until = parse_day(str(period.get("since") or "")), parse_day(str(period.get("until") or ""))
+        if since is None or until is None or until <= since:
+            continue
+        if started is not None:
+            if until <= started:
+                continue
+            since = max(since, started)
+        days += (until - since).days
+        episodes += _int(_mapping(period.get("anime")).get(str(entry.id)))
+    if days < PACE_MIN_DAYS:
+        return None
+    return episodes / days * 7
+
+
+def start_pace(entry: AnimeEntry, today: date) -> float | None:
+    """Episodes per week since the start date on your list; None when that is unknown or very recent."""
+    started = parse_day(entry.start_date)
+    if started is None or entry.episodes_watched <= 0:
+        return None
+    days = (today - started).days
+    if days < PACE_MIN_DAYS:
+        return None
+    return entry.episodes_watched / days * 7
+
+
+def catch_up(entry: AnimeEntry, periods: Iterable[Any], today: date) -> dict[str, Any] | None:
+    """How far behind you are and, at your pace, when you are caught up; None when hardly behind.
+
+    The pace is that of the last weeks, or else since you started. While an anime airs, a new
+    episode a week is taken off the pace.
+    """
+    behind = entry.behind
+    if behind is None or behind < CATCH_UP_MIN:
+        return None
+    pace = recent_pace(periods, entry)
+    source: str | None = "recent"
+    if pace is None:
+        pace, source = start_pace(entry, today), "since_start"
+    if pace is None:
+        source = None
+    until: str | None = None
+    never = False
+    if pace is not None:
+        net = pace - (1 if entry.airing_status == CURRENTLY_AIRING else 0)
+        days = math.ceil(behind / net * 7) if net > 0.05 else None
+        if days is None or days > CATCH_UP_MAX_DAYS:
+            never = True
+        else:
+            until = (today + timedelta(days=days)).isoformat()
+    return {
+        "episodes": behind,
+        "minutes": behind * entry.minutes,
+        "per_week": None if pace is None else round(pace, 1),
+        "source": source,
+        "until": until,
+        "never": never,
+    }

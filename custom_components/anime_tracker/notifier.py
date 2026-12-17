@@ -1,10 +1,13 @@
-"""Push notifications, sent straight to the phones chosen in the options.
+"""Push notifications, sent straight to the phones chosen in the options, and what they keep.
 
 - A new episode, with a Watched button that marks the next episode as watched.
+- The first episode of something on Plan to watch, with a Watched button and a link to watch it.
 - A new season of an anime you watched, with a Plan to watch button.
-- On Sunday evening, an overview of what you watched and read that week.
+- On Sunday evening, an overview of what you watched and read that week; on 31 December, of the year.
 
-What was sent before (new seasons) and where the week started are kept in a small store.
+A small store keeps what was sent before (new seasons), where the week and the year started, and
+the episodes per anime of the last weeks. That is kept also when the messages are off: the card
+shows your pace and your year from it.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from .const import (
     CONF_NOTIFY,
     CONF_NOTIFY_DEVICES,
     CONF_NOTIFY_PATH,
+    CONF_NOTIFY_PREMIERE,
     CONF_NOTIFY_SEASON,
     CONF_WEEKLY,
     DOMAIN,
@@ -32,22 +36,30 @@ from .const import (
     NEW_SEASONS_SINGLE_PUSHES,
     WEEKLY_HOUR,
     WEEKLY_WEEKDAY,
+    YEAR_OVERVIEW_DAY,
 )
 from .coordinator import MyAnimeListCoordinator, MyAnimeListData, NewEpisode
 from .models import (
     PLAN_TO_WATCH,
+    AnimeEntry,
     NewSeason,
+    add_pace_period,
     new_season_text,
     new_seasons_text,
     next_to_watch,
+    pace_period,
+    parse_day,
     parse_plan_action,
     parse_watched_action,
     plan_action,
+    premiere_text,
     watched_action,
     watched_button_update,
     week_message,
     week_snapshot,
     week_summary,
+    year_message,
+    year_summary,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,6 +117,7 @@ class Notifier:
         has_phones = bool(self.device_ids)
         self.notify_episodes = has_phones and bool(options.get(CONF_NOTIFY, False))
         self.notify_seasons = has_phones and bool(options.get(CONF_NOTIFY_SEASON, False))
+        self.notify_premieres = has_phones and bool(options.get(CONF_NOTIFY_PREMIERE, False))
         self.weekly = has_phones and bool(options.get(CONF_WEEKLY, False))
         self._handled: MyAnimeListData | None = coordinator.data
         self._store = account_store(hass, coordinator.config_entry.entry_id)
@@ -122,15 +135,19 @@ class Notifier:
         """
         # A copy: the store hands out the data it is about to write.
         self._stored = dict(await self._store.async_load() or {})
+        # The sensors read the pace and the year from the same dict.
+        self.coordinator.history = self._stored
         stop = [self.hass.bus.async_listen(EVENT_NOTIFICATION_ACTION, self._async_action)]
-        if self.notify_episodes or self.notify_seasons:
+        if self.notify_episodes or self.notify_seasons or self.notify_premieres:
             stop.append(self.coordinator.async_add_listener(self._async_updated))
         if self.notify_seasons:
             self._check_new_seasons(self.coordinator.data)
-        if self.weekly:
-            if not self._stored.get("week"):
-                self._save_week_start()
-            stop.append(async_track_time_change(self.hass, self._async_weekly_time, hour=WEEKLY_HOUR, minute=0, second=0))
+        if not self._stored.get("week"):
+            self._save_week_start()
+        self._check_year()
+        stop.append(async_track_time_change(self.hass, self._async_evening, hour=WEEKLY_HOUR, minute=0, second=0))
+        stop.append(async_track_time_change(self.hass, self._async_midnight, hour=0, minute=0, second=30))
+        self.coordinator.async_update_listeners()
         return stop
 
     # ---- Buttons ----
@@ -217,6 +234,10 @@ class Notifier:
             self.coordinator.config_entry.async_create_task(
                 self.hass, self.async_send(data.new_episodes), "anime_tracker_notify"
             )
+        if self.notify_premieres and data.premieres:
+            self.coordinator.config_entry.async_create_task(
+                self.hass, self.async_send_premieres(data.premieres), "anime_tracker_premiere"
+            )
         if self.notify_seasons:
             self._check_new_seasons(data)
 
@@ -241,6 +262,28 @@ class Notifier:
         for new in new_episodes:
             await self._async_send_all(self.message(new))
 
+    def premiere_message(self, entry: AnimeEntry) -> dict[str, Any]:
+        """The push message when the first episode of something on Plan to watch is out."""
+        data = self._data(f"anime_{entry.id}_premiere", entry.picture)
+        actions: list[dict[str, str]] = [
+            {"action": watched_action(self.coordinator.config_entry.entry_id, entry.id, 1), "title": "Watched ep 1"}
+        ]
+        if entry.streaming:
+            site, url = entry.streaming[0]
+            # Opens the link; the Home Assistant app handles a button with the action URI itself.
+            actions.append({"action": "URI", "title": f"Open {site}", "uri": url})
+        data["actions"] = actions
+        return {
+            "title": "First episode",
+            "message": premiere_text(entry, self.coordinator.prefer_english),
+            "data": data,
+        }
+
+    async def async_send_premieres(self, entries: Iterable[AnimeEntry]) -> None:
+        """Send a message for each anime on Plan to watch that has just started."""
+        for entry in entries:
+            await self._async_send_all(self.premiere_message(entry))
+
     @callback
     def _check_new_seasons(self, data: MyAnimeListData | None) -> None:
         """Send a message for new seasons not sent before. The very first time, one message lists them all."""
@@ -255,7 +298,7 @@ class Notifier:
         if not new_ids and not first:
             return
         self._stored["new_seasons"] = (sent + new_ids)[-MAX_REMEMBERED:]
-        self._store.async_delay_save(lambda: self._stored, 1)
+        self._save()
         if fresh:
             self.coordinator.config_entry.async_create_task(
                 self.hass, self._async_send_new_seasons(fresh, combined=first), "anime_tracker_new_seasons"
@@ -286,7 +329,10 @@ class Notifier:
             }
         )
 
-    # ---- The weekly overview ----
+    # ---- The weekly and yearly overviews ----
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: self._stored, 1)
 
     def _save_week_start(self) -> None:
         data = self.coordinator.data
@@ -294,15 +340,25 @@ class Notifier:
             return
         manga = data.manga.values() if data.manga is not None else None
         self._stored["week"] = week_snapshot(data.entries.values(), manga, dt_util.now().date())
-        self._store.async_delay_save(lambda: self._stored, 1)
+        self._save()
 
     @callback
-    def _async_weekly_time(self, now: datetime) -> None:
-        if dt_util.as_local(now).weekday() == WEEKLY_WEEKDAY:
+    def _async_evening(self, now: datetime) -> None:
+        local = dt_util.as_local(now)
+        if local.weekday() == WEEKLY_WEEKDAY:
             self.coordinator.config_entry.async_create_task(self.hass, self.async_send_weekly(), "anime_tracker_weekly")
+        if (local.month, local.day) == YEAR_OVERVIEW_DAY and self.weekly:
+            self.coordinator.config_entry.async_create_task(self.hass, self.async_send_year(), "anime_tracker_year")
+
+    @callback
+    def _async_midnight(self, _now: datetime) -> None:
+        self._check_year()
 
     async def async_send_weekly(self) -> None:
-        """Send what was watched and read since last time (nothing when it was nothing), and start a new week."""
+        """End the week: keep its episodes per anime (for your pace), send the overview when it is on, start anew.
+
+        Nothing is sent for a week without anything watched or read.
+        """
         data = self.coordinator.data
         if data is None:
             return
@@ -313,12 +369,58 @@ class Notifier:
                 since = date.fromisoformat(str(start.get("since")))
             except ValueError:
                 since = today - timedelta(days=7)
-            manga = data.manga.values() if data.manga is not None else None
-            summary = week_summary(start, data.entries.values(), manga, self.coordinator.prefer_english)
-            message = week_message(summary, since, today)
-            if message is not None:
-                await self._async_send_all({**message, "data": self._data("anime_week", None)})
+            self._stored["periods"] = add_pace_period(
+                self._stored.get("periods") or (), pace_period(start, data.entries.values(), today)
+            )
+            if self.weekly:
+                manga = data.manga.values() if data.manga is not None else None
+                summary = week_summary(start, data.entries.values(), manga, self.coordinator.prefer_english)
+                message = week_message(summary, since, today)
+                if message is not None:
+                    await self._async_send_all({**message, "data": self._data("anime_week", None)})
         self._save_week_start()
+        self.coordinator.async_update_listeners()
+
+    def year_snapshot(self, year: int) -> dict[str, Any] | None:
+        """Where the year started, when that was kept for this year."""
+        snapshot = self._stored.get("year")
+        if not isinstance(snapshot, dict):
+            return None
+        since = parse_day(str(snapshot.get("since") or ""))
+        return snapshot if since is not None and since.year == year else None
+
+    def _check_year(self) -> None:
+        """Start a new year; the overview of the year that ended is kept for the card first."""
+        data = self.coordinator.data
+        if data is None:
+            return
+        today = dt_util.now().date()
+        snapshot = self._stored.get("year")
+        since = parse_day(str(snapshot.get("since") or "")) if isinstance(snapshot, dict) else None
+        if since is not None and since.year >= today.year:
+            return
+        manga = list(data.manga.values()) if data.manga is not None else None
+        if since is not None and isinstance(snapshot, dict):
+            self._stored["year_result"] = year_summary(
+                since.year, snapshot, data.entries.values(), manga, self.coordinator.prefer_english
+            )
+        self._stored["year"] = week_snapshot(data.entries.values(), manga, today)
+        self._save()
+        self.coordinator.async_update_listeners()
+
+    async def async_send_year(self) -> None:
+        """Send the overview of this year (nothing when nothing was watched, read or completed)."""
+        data = self.coordinator.data
+        if data is None:
+            return
+        year = dt_util.now().year
+        manga = data.manga.values() if data.manga is not None else None
+        summary = year_summary(
+            year, self.year_snapshot(year), data.entries.values(), manga, self.coordinator.prefer_english
+        )
+        message = year_message(summary)
+        if message is not None:
+            await self._async_send_all({**message, "data": self._data(f"anime_year_{year}", None)})
 
     # ---- Sending ----
 
