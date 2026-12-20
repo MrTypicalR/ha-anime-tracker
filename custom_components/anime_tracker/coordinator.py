@@ -67,6 +67,10 @@ _COMPLETION_FIELDS = frozenset({"status", "finish_date", "is_rewatching", "num_t
 _MANGA_COMPLETION_FIELDS = frozenset({"status", "finish_date", "is_rereading", "num_times_reread"})
 
 
+def _is_not_found(err: MyAnimeListError) -> bool:
+    return isinstance(err, MyAnimeListRequestError) and err.status == HTTPStatus.NOT_FOUND
+
+
 @dataclass(frozen=True, slots=True)
 class NewEpisode:
     """An episode of something on the Watching list that has just aired."""
@@ -139,6 +143,8 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         self._anilist_failing = False
         self._last_aired: dict[int, int] = {}
         self._started: dict[int, bool] = {}
+        # Anime taken off the list from here; a new season among them is no news.
+        self.removed: set[int] = set()
         # What the weekly and yearly overviews keep (see notifier.py); the sensors read the pace and the year from it.
         self.history: dict[str, Any] = {}
         self._unsub_tick: CALLBACK_TYPE | None = None
@@ -440,6 +446,22 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         apply_list_status(entry, result)
         return entry
 
+    async def async_remove_anime(self, anime_id: int) -> None:
+        """Take an anime off the list on MyAnimeList, and off the list shown here right away."""
+        try:
+            await self.client.async_delete_list_status(anime_id)
+        except MyAnimeListError as err:
+            # Still shown here but not on MyAnimeList any more: it was removed there, so only catch up.
+            if not (_is_not_found(err) and self.data is not None and anime_id in self.data.entries):
+                raise self._service_error(err, anime_id, "anime_not_on_list") from err
+        self.removed.add(anime_id)
+        if self.data is None or anime_id not in self.data.entries:
+            return
+        entries = {key: entry for key, entry in self.data.entries.items() if key != anime_id}
+        self.async_set_updated_data(
+            replace(self.data, entries=entries, new_episodes=(), premieres=(), new_seasons=self._new_seasons(entries))
+        )
+
     async def async_get_manga(self, manga_id: int) -> MangaEntry:
         """A manga from the list, or else fetched from MyAnimeList."""
         if self.data is not None and self.data.manga and (entry := self.data.manga.get(manga_id)) is not None:
@@ -484,6 +506,18 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
             )
         return entry
 
+    async def async_remove_manga(self, manga_id: int) -> None:
+        """Take a manga off the list on MyAnimeList, and off the list shown here right away."""
+        try:
+            await self.client.async_delete_manga_list_status(manga_id)
+        except MyAnimeListError as err:
+            if not (_is_not_found(err) and self.data is not None and manga_id in (self.data.manga or {})):
+                raise self._service_error(err, manga_id, "manga_not_on_list") from err
+        if self.data is None or manga_id not in (self.data.manga or {}):
+            return
+        manga = {key: entry for key, entry in (self.data.manga or {}).items() if key != manga_id}
+        self.async_set_updated_data(replace(self.data, new_episodes=(), premieres=(), manga=manga))
+
     async def async_search_anime(self, query: str) -> list[AnimeEntry]:
         """Anime whose title matches; those on your list as they are on your list here."""
         try:
@@ -517,7 +551,7 @@ class MyAnimeListCoordinator(DataUpdateCoordinator[MyAnimeListData]):
         if isinstance(err, MyAnimeListAuthError):
             self.config_entry.async_start_reauth(self.hass)
             return HomeAssistantError(translation_domain=DOMAIN, translation_key="auth_failed")
-        if item_id is not None and isinstance(err, MyAnimeListRequestError) and err.status == HTTPStatus.NOT_FOUND:
+        if item_id is not None and _is_not_found(err):
             return ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key=not_found,

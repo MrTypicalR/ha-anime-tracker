@@ -31,6 +31,8 @@
     "set_list_status": { "service": "mdi:playlist-edit" },
     "add_chapter": { "service": "mdi:book-plus-outline" },
     "set_manga_list_status": { "service": "mdi:book-edit-outline" },
+    "remove_anime": { "service": "mdi:playlist-remove" },
+    "remove_manga": { "service": "mdi:book-remove-outline" },
     "get_list": { "service": "mdi:format-list-bulleted" },
     "search": { "service": "mdi:magnify" },
     "get_suggestions": { "service": "mdi:lightbulb-on-outline" }

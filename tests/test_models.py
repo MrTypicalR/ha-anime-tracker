@@ -469,7 +469,7 @@ class SeasonTests(unittest.TestCase):
             entry(id=4, title="Second", season="winter 2027", media_type="ona"),
             entry(id=5, title="Mine", season="winter 2027", media_type="tv"),
         ]
-        mine = {5: entry(id=5, list_status="plan_to_watch")}
+        mine = {5: entry(id=5, list_status="plan_to_watch", score=7)}
         items = m.season_items(season, mine, 2027, "winter", False, limit=1)
         self.assertEqual([item["id"] for item in items], [1, 5])
         self.assertEqual(items[1]["status"], "plan_to_watch")
@@ -477,6 +477,7 @@ class SeasonTests(unittest.TestCase):
         self.assertEqual(items[0]["mean"], 8.5)
         self.assertEqual(items[1]["watched"], 0)
         self.assertIsNone(items[0]["watched"])
+        self.assertEqual([item["score"] for item in items], [None, 7])
         self.assertEqual(len(m.season_items(season, {}, 2027, "winter", False, limit=10)), 3)
 
 

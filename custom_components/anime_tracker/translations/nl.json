@@ -279,6 +279,34 @@
         }
       }
     },
+    "remove_anime": {
+      "name": "Anime van de lijst verwijderen",
+      "description": "Haalt een anime van je lijst op MyAnimeList, met je voortgang, score en data. Dit kan niet ongedaan worden gemaakt.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "anime_id": {
+          "name": "Anime-nummer",
+          "description": "Het nummer in het adres van de anime op MyAnimeList, zoals in myanimelist.net/anime/52991."
+        }
+      }
+    },
+    "remove_manga": {
+      "name": "Manga van de lijst verwijderen",
+      "description": "Haalt een manga van je lijst op MyAnimeList, met je voortgang, score en data. Dit kan niet ongedaan worden gemaakt.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het MyAnimeList-account. Alleen nodig als er meer dan één is."
+        },
+        "manga_id": {
+          "name": "Manga-ID",
+          "description": "Het nummer in het adres van de manga op MyAnimeList, zoals in myanimelist.net/manga/2."
+        }
+      }
+    },
     "get_list": {
       "name": "Lijst ophalen",
       "description": "Geeft de anime of manga onder één status van je lijst, de laatst gewijzigde eerst, met het aantal per status. Voor scripts en de dashboardkaart.",
@@ -353,6 +381,12 @@
     },
     "nothing_to_change": {
       "message": "Geef minstens een status, een aantal gekeken afleveringen, een score of 'opnieuw kijken' op."
+    },
+    "anime_not_on_list": {
+      "message": "De anime met nummer {id} staat niet op je lijst."
+    },
+    "manga_not_on_list": {
+      "message": "De manga met nummer {id} staat niet op je lijst."
     },
     "manga_not_found": {
       "message": "MyAnimeList heeft geen manga met nummer {id}."

@@ -44,14 +44,15 @@ premieres and a weekly and yearly overview.
   anime, most watched and highest scores.
 - **Actions**: `anime_tracker.add_episode` (mark the next episode as watched; moves planned or paused anime to
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
-  `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status` and
-  `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status),
+  `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status`,
+  `anime_tracker.remove_anime` and `anime_tracker.remove_manga` (take it off your list on MyAnimeList, with your
+  progress and score; this cannot be undone), `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status),
   `anime_tracker.search` (anime or manga by title, with your status for what is on your list) and
   `anime_tracker.get_suggestions` (what MyAnimeList suggests for you, leaving out what is on your list).
 - **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
   +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
   watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
-  Plan to watch), with undo. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
+  Plan to watch), with undo. The last choice, Remove, takes it off your list, after asking first. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
   Completed, and the same for manga), the most recently changed first. When you finish an anime or manga
   without a score, the card asks for one (1 to 10, or Later). Every anime and manga has a ★ button to give,
   change or remove your score. A search button finds any anime or manga and puts it on Plan to watch or Plan to

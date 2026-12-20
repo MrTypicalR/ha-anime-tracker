@@ -931,6 +931,7 @@ def season_items(
                 "status": mine.list_status if mine else None,
                 "watched": mine.episodes_watched if mine else None,
                 "rewatching": mine.is_rewatching if mine else False,
+                "score": (mine.score or None) if mine else None,
             }
         )
     return items
@@ -1078,6 +1079,7 @@ def new_season_item(item: NewSeason, prefer_english: bool) -> dict[str, Any]:
         "status": item.mine.list_status if item.mine else None,
         "watched": item.mine.episodes_watched if item.mine else None,
         "rewatching": False,
+        "score": (item.mine.score or None) if item.mine else None,
     }
 
 

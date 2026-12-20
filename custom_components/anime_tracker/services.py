@@ -1,5 +1,5 @@
-"""Actions of the Anime Tracker integration: mark episodes and chapters as done, change list status, read the list,
-search MyAnimeList and get its suggestions."""
+"""Actions of the Anime Tracker integration: mark episodes and chapters as done, change list status, take anime and
+manga off the list, read the list, search MyAnimeList and get its suggestions."""
 
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ from .const import (
     SERVICE_ADD_EPISODE,
     SERVICE_GET_LIST,
     SERVICE_GET_SUGGESTIONS,
+    SERVICE_REMOVE_ANIME,
+    SERVICE_REMOVE_MANGA,
     SERVICE_SEARCH,
     SERVICE_SET_LIST_STATUS,
     SERVICE_SET_MANGA_LIST_STATUS,
@@ -60,6 +62,7 @@ _BASE = {
     vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     vol.Required(ATTR_ANIME_ID): vol.All(vol.Coerce(int), vol.Range(min=1)),
 }
+REMOVE_ANIME_SCHEMA = vol.Schema(_BASE)
 ADD_EPISODE_SCHEMA = vol.Schema(
     {**_BASE, vol.Optional(ATTR_COUNT, default=1): vol.All(vol.Coerce(int), vol.Range(min=-100, max=100))}
 )
@@ -77,6 +80,7 @@ _MANGA_BASE = {
     vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     vol.Required(ATTR_MANGA_ID): vol.All(vol.Coerce(int), vol.Range(min=1)),
 }
+REMOVE_MANGA_SCHEMA = vol.Schema(_MANGA_BASE)
 ADD_CHAPTER_SCHEMA = vol.Schema(
     {**_MANGA_BASE, vol.Optional(ATTR_COUNT, default=1): vol.All(vol.Coerce(int), vol.Range(min=-500, max=500))}
 )
@@ -252,6 +256,20 @@ async def _async_set_manga_list_status(call: ServiceCall) -> ServiceResponse:
     return _manga_response(entry) if call.return_response else None
 
 
+async def _async_remove_anime(call: ServiceCall) -> None:
+    """Take an anime off the list, with its progress, score and dates."""
+    coordinator = _coordinator(call.hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    async with coordinator.update_lock:
+        await coordinator.async_remove_anime(call.data[ATTR_ANIME_ID])
+
+
+async def _async_remove_manga(call: ServiceCall) -> None:
+    """Take a manga off the list, with its progress, score and dates."""
+    coordinator = _coordinator(call.hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    async with coordinator.update_lock:
+        await coordinator.async_remove_manga(call.data[ATTR_MANGA_ID])
+
+
 async def _async_get_list(call: ServiceCall) -> ServiceResponse:
     """The anime or manga under one status of the list, the most recently updated first, with the count per status."""
     data = call.data
@@ -338,6 +356,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=SET_MANGA_LIST_STATUS_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(DOMAIN, SERVICE_REMOVE_ANIME, _async_remove_anime, schema=REMOVE_ANIME_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_REMOVE_MANGA, _async_remove_manga, schema=REMOVE_MANGA_SCHEMA)
     hass.services.async_register(
         DOMAIN,
         SERVICE_GET_LIST,

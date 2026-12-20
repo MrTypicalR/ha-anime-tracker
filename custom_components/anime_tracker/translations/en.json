@@ -279,6 +279,34 @@
         }
       }
     },
+    "remove_anime": {
+      "name": "Remove anime from the list",
+      "description": "Takes an anime off your list on MyAnimeList, with its progress, score and dates. This cannot be undone.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "anime_id": {
+          "name": "Anime ID",
+          "description": "The number in the anime's address on MyAnimeList, as in myanimelist.net/anime/52991."
+        }
+      }
+    },
+    "remove_manga": {
+      "name": "Remove manga from the list",
+      "description": "Takes a manga off your list on MyAnimeList, with its progress, score and dates. This cannot be undone.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The MyAnimeList account. Only needed when there is more than one."
+        },
+        "manga_id": {
+          "name": "Manga ID",
+          "description": "The number in the manga's address on MyAnimeList, as in myanimelist.net/manga/2."
+        }
+      }
+    },
     "get_list": {
       "name": "Get list",
       "description": "Gives the anime or manga under one status of your list, the most recently updated first, with the number under each status. For scripts and the dashboard card.",
@@ -353,6 +381,12 @@
     },
     "nothing_to_change": {
       "message": "Give at least one of status, episodes watched, score or rewatching."
+    },
+    "anime_not_on_list": {
+      "message": "The anime with ID {id} is not on your list."
+    },
+    "manga_not_on_list": {
+      "message": "The manga with ID {id} is not on your list."
     },
     "manga_not_found": {
       "message": "MyAnimeList has no manga with ID {id}."

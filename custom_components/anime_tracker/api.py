@@ -163,6 +163,7 @@ class MyAnimeListClient:
         *,
         params: dict[str, str] | None = None,
         data: dict[str, str] | None = None,
+        allow_empty: bool = False,
     ) -> Any:
         token = await self._access_token()
         headers = {"Authorization": f"Bearer {token}"}
@@ -182,7 +183,7 @@ class MyAnimeListClient:
                     raise MyAnimeListRequestError(response.status, _error_message(body))
         except (ClientError, TimeoutError) as err:
             raise MyAnimeListConnectionError(str(err) or type(err).__name__) from err
-        if body is None:
+        if body is None and not allow_empty:
             raise MyAnimeListConnectionError("MyAnimeList sent an empty or unreadable answer")
         return body
 
@@ -271,6 +272,10 @@ class MyAnimeListClient:
             raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
         return body
 
+    async def async_delete_list_status(self, anime_id: int) -> None:
+        """Take an anime off the list. MyAnimeList answers with null, or with 404 when it is not on the list."""
+        await self._request("DELETE", f"{API_BASE}/anime/{anime_id}/my_list_status", allow_empty=True)
+
     async def async_search_anime(self, query: str, limit: int = SEARCH_LIMIT) -> list[AnimeEntry]:
         """Anime whose title matches, as MyAnimeList ranks them, with your list status when on your list."""
         body = await self._request(
@@ -331,6 +336,10 @@ class MyAnimeListClient:
         if not isinstance(body, dict):
             raise MyAnimeListConnectionError("MyAnimeList sent an unexpected answer")
         return body
+
+    async def async_delete_manga_list_status(self, manga_id: int) -> None:
+        """Take a manga off the list; the same answers as for an anime."""
+        await self._request("DELETE", f"{API_BASE}/manga/{manga_id}/my_list_status", allow_empty=True)
 
 
 class AniListClient:

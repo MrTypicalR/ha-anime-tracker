@@ -235,6 +235,18 @@
             counts: Object.fromEntries(statuses.map((s) => [s, pool.filter((e) => shownUnder(e, s)).length])),
             items: pool.filter((e) => shownUnder(e, data.status)) } };
         }
+        if (service === 'remove_anime' || service === 'remove_manga') {
+          const id = data.anime_id ?? data.manga_id;
+          if (id === 31964) throw new Error('MyAnimeList cannot be reached');
+          for (const list of service === 'remove_manga' ? [manga, moreManga] : [watching, others]) {
+            const index = list.findIndex((e) => e.id === id);
+            if (index >= 0) list.splice(index, 1);
+          }
+          if (service === 'remove_anime') for (const tile of [...season, ...newSeasons]) if (tile.id === id) Object.assign(tile, { status: null, watched: null });
+          build();
+          setTimeout(push, 0);
+          return { context: {} };
+        }
         if (service === 'add_chapter' || service === 'set_manga_list_status') {
           let book = allManga().find((m) => m.id === data.manga_id);
           if (!book) {

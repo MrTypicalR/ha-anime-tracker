@@ -128,6 +128,36 @@ set_manga_list_status:
       selector:
         boolean:
 
+remove_anime:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    anime_id:
+      required: true
+      example: 52991
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+
+remove_manga:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: anime_tracker
+    manga_id:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 999999
+          mode: box
+
 get_list:
   fields:
     config_entry_id:

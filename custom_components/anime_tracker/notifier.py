@@ -293,7 +293,9 @@ class Notifier:
         sent: list[int] = list(self._stored.get("new_seasons") or [])
         known = set(sent)
         first = "new_seasons" not in self._stored
-        fresh = [item for item in found if item.mine is None and item.anime.id not in known]
+        # One you have just taken off your list is not news: remember it, without a message.
+        skip = known | self.coordinator.removed
+        fresh = [item for item in found if item.mine is None and item.anime.id not in skip]
         new_ids = [item.anime.id for item in found if item.anime.id not in known]
         if not new_ids and not first:
             return

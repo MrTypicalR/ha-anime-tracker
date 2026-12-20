@@ -15,7 +15,7 @@
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -84,6 +84,16 @@ const STRINGS = {
     status_manga: { reading: 'Reading', completed: 'Completed', on_hold: 'On hold', dropped: 'Dropped', plan_to_read: 'Plan to read' },
     status_label: 'Status of {title}',
     status_toast: '{title} is now on {status}',
+    remove: 'Remove…',
+    remove_title: 'Remove from your list?',
+    remove_question: '{title} will be removed from your list on MyAnimeList.',
+    remove_lost: 'You also lose {what}. This cannot be undone.',
+    remove_progress: 'your progress ({p})',
+    remove_score: 'your score ({n})',
+    and: ' and ',
+    remove_confirm: 'Remove',
+    cancel: 'Cancel',
+    removed_toast: '{title} is off your list',
     my_list: 'My list',
     anime: 'Anime',
     manga: 'Manga',
@@ -214,6 +224,16 @@ const STRINGS = {
     status_manga: { reading: 'Aan het lezen', completed: 'Uitgelezen', on_hold: 'Gepauzeerd', dropped: 'Gestopt', plan_to_read: 'Wil ik lezen' },
     status_label: 'Status van {title}',
     status_toast: '{title} staat nu op {status}',
+    remove: 'Verwijderen…',
+    remove_title: 'Van je lijst verwijderen?',
+    remove_question: '{title} verdwijnt van je lijst op MyAnimeList.',
+    remove_lost: 'Je raakt ook {what} kwijt. Dit kun je niet ongedaan maken.',
+    remove_progress: 'je voortgang ({p})',
+    remove_score: 'je cijfer ({n})',
+    and: ' en ',
+    remove_confirm: 'Verwijderen',
+    cancel: 'Annuleren',
+    removed_toast: '{title} is van je lijst verwijderd',
     my_list: 'Mijn lijst',
     anime: 'Anime',
     manga: 'Manga',
@@ -286,6 +306,8 @@ const LIST_TABS = {
   anime: ['plan_to_watch', 'on_hold', 'dropped', 'completed'],
   manga: ['plan_to_read', 'on_hold', 'dropped', 'completed'],
 };
+// The last choice in the status picker: not a status, but taking it off the list.
+const REMOVE = 'remove';
 // The sensors whose change means the list itself changed.
 const LIST_SENSORS = ['watching', 'completed', 'plan_to_watch', 'on_hold', 'dropped', 'total_entries', 'reading', 'manga_completed', 'plan_to_read'];
 
@@ -591,6 +613,7 @@ const CSS = `
   .fill-btn { min-height: 36px; padding: 8px 16px; border: none; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 14px;
     font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .fill-btn:disabled { opacity: 0.6; cursor: default; }
+  .fill-btn.danger { background: var(--error-color, #db4437); color: #fff; }
   .notice { font-size: 14px; padding: 10px 12px; border-radius: 12px; color: var(--primary-text-color);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent); }
 `;
@@ -599,8 +622,8 @@ class AnimeTrackerCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
-    // The card is drawn into .main; the score dialog lives next to it, so a redraw does not close it.
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="main"></div><dialog class="rate-dialog"></dialog>`;
+    // The card is drawn into .main; the dialogs live next to it, so a redraw does not close them.
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="main"></div><dialog class="rate-dialog"></dialog><dialog class="rate-dialog confirm-dialog"></dialog>`;
     this._main = this.shadowRoot.querySelector('.main');
     this._dialog = this.shadowRoot.querySelector('dialog');
     this._dialog.addEventListener('close', () => {
@@ -631,6 +654,15 @@ class AnimeTrackerCard extends HTMLElement {
     this._dialog.addEventListener('pointerover', (event) => this._hintScore(event));
     this._dialog.addEventListener('focusin', (event) => this._hintScore(event));
     this._dialog.addEventListener('pointerleave', () => this._hintScore(null));
+    // Asks before removing; a dialog of its own, so it can open on top of the search dialog.
+    this._confirm = this.shadowRoot.querySelector('.confirm-dialog');
+    this._confirm.addEventListener('close', () => {
+      if (!this._confirm.open) this._removing = null;
+    });
+    this._confirm.addEventListener('click', (event) => {
+      if (event.target === this._confirm) this._confirm.close();
+    });
+    this._removing = null;
     this._rating = null;
     this._panel = null;
     this._pending = new Set();
@@ -1110,7 +1142,7 @@ class AnimeTrackerCard extends HTMLElement {
     return t.seasons[season] && year ? `${t.seasons[season]} ${year}` : '';
   }
 
-  /* A picker for the list status. A rewatch or reread shows as Watching or Reading, as on MyAnimeList. */
+  /* A picker for the list status, with Remove as the last choice. A rewatch or reread shows as Watching or Reading, as on MyAnimeList. */
   _statusSelect(kind, item, t, extra = '') {
     const id = Number(item.id);
     const manga = kind === 'manga';
@@ -1123,7 +1155,7 @@ class AnimeTrackerCard extends HTMLElement {
       .join('');
     return `<span class="status-wrap${extra ? ` ${extra}` : ''}"><select class="status" data-kind="${kind}" data-id="${id}" ${
       pending ? 'disabled' : ''
-    } aria-label="${esc(fill(t.status_label, { title: item.title }))}">${options}</select></span>`;
+    } aria-label="${esc(fill(t.status_label, { title: item.title }))}">${options}<hr><option value="${REMOVE}">${esc(t.remove)}</option></select></span>`;
   }
 
   /* My list: the other parts of the list (Plan to watch, On hold, Dropped, Completed), loaded when shown. */
@@ -1260,6 +1292,12 @@ class AnimeTrackerCard extends HTMLElement {
   _onChange(event) {
     const select = event.composedPath().find((el) => el instanceof HTMLSelectElement && el.classList.contains('status'));
     if (!select || select.disabled) return;
+    if (select.value === REMOVE) {
+      // Nothing has changed yet, so the picker shows the real status again; the dialog asks first.
+      select.value = [...select.options].find((option) => option.defaultSelected)?.value ?? '';
+      this._openRemove(select.dataset.kind, Number(select.dataset.id));
+      return;
+    }
     this._setStatus(select.dataset.kind, Number(select.dataset.id), select.value);
   }
 
@@ -1317,6 +1355,88 @@ class AnimeTrackerCard extends HTMLElement {
     } finally {
       this._list.key = '';
       this._render(true);
+    }
+  }
+
+  /* Asks whether to take an anime or manga off the list, and says what goes with it. */
+  _openRemove(kind, id) {
+    const item = this._findItem(kind, id);
+    if (!item || !this._hass || this._pending.has(`s${kind}${id}`)) return;
+    const t = strings(this._hass.locale?.language);
+    const manga = kind === 'manga';
+    const count = Number(manga ? item.chapters : item.watched) || 0;
+    const total = Number(manga ? item.total_chapters : item.total) || 0;
+    const progress = fill(total ? (manga ? t.ch_of : t.ep_of) : manga ? t.ch : t.ep, { n: count, t: total }).toLowerCase();
+    const lost = [
+      count ? fill(t.remove_progress, { p: progress }) : '',
+      Number(item.score) > 0 ? fill(t.remove_score, { n: Number(item.score) }) : '',
+    ].filter(Boolean);
+    this._removing = { kind, id, title: item.title, picture: httpsUrl(item.picture), lost: lost.join(t.and), busy: false };
+    this._renderRemove();
+    if (!this._confirm.open) {
+      try {
+        this._confirm.showModal();
+      } catch (err) {
+        this._confirm.show();
+      }
+    }
+    // Focus the dialog itself, so Enter does not remove anything by accident.
+    this._confirm.querySelector('.rate')?.focus();
+  }
+
+  _renderRemove() {
+    const removing = this._removing;
+    if (!removing) return;
+    const t = strings(this._hass?.locale?.language);
+    const busy = removing.busy ? 'disabled' : '';
+    this._confirm.setAttribute('aria-label', t.remove_title);
+    this._confirm.innerHTML = `
+      <div class="rate" tabindex="-1" autofocus>
+        <div class="rate-head">
+          ${removing.picture ? `<img class="rate-cover" src="${esc(removing.picture)}" alt="" referrerpolicy="no-referrer">` : ''}
+          <div>
+            <div class="rate-title">${esc(t.remove_title)}</div>
+            <div class="rate-sub">${esc(fill(t.remove_question, { title: removing.title }))}</div>
+            ${removing.lost ? `<div class="rate-sub">${esc(fill(t.remove_lost, { what: removing.lost }))}</div>` : ''}
+          </div>
+        </div>
+        <div class="rate-actions">
+          <button class="text-btn" data-action="remove-cancel">${esc(t.cancel)}</button>
+          <button class="fill-btn danger" data-action="remove-confirm" ${busy}>${esc(t.remove_confirm)}</button>
+        </div>
+      </div>`;
+    this._hideBrokenImages(this._confirm);
+  }
+
+  async _remove() {
+    const removing = this._removing;
+    if (!removing || removing.busy || !this._hass) return;
+    const { kind, id, title } = removing;
+    const key = `s${kind}${id}`;
+    const t = strings(this._hass.locale?.language);
+    const manga = kind === 'manga';
+    removing.busy = true;
+    this._pending.add(key);
+    this._renderRemove();
+    this._render(true);
+    this._renderResults();
+    try {
+      await this._hass.callService(DOMAIN, manga ? 'remove_manga' : 'remove_anime', this._serviceData(manga ? { manga_id: id } : { anime_id: id }));
+      // The search dialog keeps its own copy of what it shows; there it can be added again.
+      for (const shown of this._panelItems(kind)) {
+        if (Number(shown.id) === id) Object.assign(shown, { status: null, score: null, ...(manga ? { chapters: 0, volumes: 0, rereading: false } : { watched: 0, rewatching: false }) });
+      }
+      this._toast(fill(t.removed_toast, { title }));
+      if (this._removing === removing) this._confirm.close();
+    } catch (err) {
+      // Home Assistant shows the error itself; the dialog stays open to try again.
+      removing.busy = false;
+      if (this._removing === removing) this._renderRemove();
+    } finally {
+      this._pending.delete(key);
+      this._list.key = '';
+      this._render(true);
+      this._renderResults();
     }
   }
 
@@ -1425,6 +1545,14 @@ class AnimeTrackerCard extends HTMLElement {
     }
     if (action === 'rate-later' || action === 'dialog-close') {
       this._dialog.close();
+      return;
+    }
+    if (action === 'remove-cancel') {
+      this._confirm.close();
+      return;
+    }
+    if (action === 'remove-confirm') {
+      this._remove();
       return;
     }
     if (action === 'open-search' || action === 'open-pick') {

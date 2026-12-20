@@ -17,13 +17,19 @@ import voluptuous as vol
 from homeassistant.components.application_credentials import ClientCredential, async_import_client_credential
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-from custom_components.anime_tracker.api import AniListClient, MyAnimeListClient
+from custom_components.anime_tracker.api import (
+    AniListClient,
+    MyAnimeListClient,
+    MyAnimeListConnectionError,
+    MyAnimeListRequestError,
+)
 from custom_components.anime_tracker.const import DOMAIN
 from custom_components.anime_tracker.coordinator import NewEpisode
 from custom_components.anime_tracker.models import AnimeEntry, MangaEntry, UpcomingAnime, UserInfo, season_of
@@ -66,6 +72,8 @@ def client() -> Generator[dict[str, AsyncMock]]:
         "async_get_season": AsyncMock(side_effect=lambda year, season: season_list()),
         "async_update_manga_list_status": AsyncMock(return_value={"status": "reading", "num_chapters_read": 6}),
         "async_update_list_status": AsyncMock(return_value={"status": "plan_to_watch"}),
+        "async_delete_list_status": AsyncMock(return_value=None),
+        "async_delete_manga_list_status": AsyncMock(return_value=None),
         "async_search_anime": AsyncMock(
             return_value=[
                 AnimeEntry(id=10, title="Finished show", on_list=False),
@@ -155,8 +163,6 @@ async def test_parts_switched_off(hass: HomeAssistant, client) -> None:
 
 async def test_manga_failure_keeps_anime(hass: HomeAssistant, client) -> None:
     """When the manga list cannot be fetched, the anime list still loads."""
-    from custom_components.anime_tracker.api import MyAnimeListConnectionError
-
     client["async_get_manga_list"].side_effect = MyAnimeListConnectionError("down")
     await setup_entry(hass)
     assert hass.states.get("sensor.anime_tracker_watching").state == "1"
@@ -231,6 +237,91 @@ async def test_set_list_status_dropped(hass: HomeAssistant, client) -> None:
     )
     assert [item["id"] for item in response["items"]] == [10]
     assert response["counts"]["watching"] == 0
+
+
+async def test_remove_anime(hass: HomeAssistant, client) -> None:
+    """Removing takes the anime off the list on MyAnimeList and out of the sensors right away."""
+    await setup_entry(hass)
+    await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 10}, blocking=True)
+    client["async_delete_list_status"].assert_awaited_once_with(10)
+    client["async_update_list_status"].assert_not_awaited()
+    assert hass.states.get("sensor.anime_tracker_watching").state == "0"
+    assert hass.states.get("sensor.anime_tracker_plan_to_watch").state == "1"
+
+    # An anime of this season stays in view, as one that is not on your list.
+    await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 20}, blocking=True)
+    items = {item["id"]: item for item in hass.states.get("sensor.anime_tracker_this_season").attributes["items"]}
+    assert items[20]["status"] is None
+
+
+async def test_remove_manga(hass: HomeAssistant, client) -> None:
+    """The same for manga; the anime list is left alone."""
+    await setup_entry(hass)
+    await hass.services.async_call(DOMAIN, "remove_manga", {"manga_id": 2}, blocking=True)
+    client["async_delete_manga_list_status"].assert_awaited_once_with(2)
+    client["async_delete_list_status"].assert_not_awaited()
+    assert hass.states.get("sensor.anime_tracker_reading").state == "0"
+    assert hass.states.get("sensor.anime_tracker_plan_to_read").state == "1"
+    assert hass.states.get("sensor.anime_tracker_watching").state == "1"
+
+
+async def test_remove_already_gone(hass: HomeAssistant, client) -> None:
+    """404: what was removed on MyAnimeList itself goes here too; what is on no list gives an error."""
+    await setup_entry(hass)
+    client["async_delete_list_status"].side_effect = MyAnimeListRequestError(404, "")
+    await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 10}, blocking=True)
+    assert hass.states.get("sensor.anime_tracker_watching").state == "0"
+    with pytest.raises(ServiceValidationError) as raised:
+        await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 12345}, blocking=True)
+    assert raised.value.translation_key == "anime_not_on_list"
+
+
+async def test_remove_fails(hass: HomeAssistant, client) -> None:
+    """When MyAnimeList cannot be reached, the anime and manga stay."""
+    await setup_entry(hass)
+    client["async_delete_list_status"].side_effect = MyAnimeListConnectionError("down")
+    client["async_delete_manga_list_status"].side_effect = MyAnimeListConnectionError("down")
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 10}, blocking=True)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "remove_manga", {"manga_id": 2}, blocking=True)
+    assert hass.states.get("sensor.anime_tracker_watching").state == "1"
+    assert hass.states.get("sensor.anime_tracker_reading").state == "1"
+
+
+async def test_delete_request(hass: HomeAssistant, aioclient_mock) -> None:
+    """What goes to MyAnimeList: DELETE, answered with null or nothing at all, and 404 when it is not there."""
+
+    async def token() -> str:
+        return "access"
+
+    api = MyAnimeListClient(async_get_clientsession(hass), token)
+    aioclient_mock.delete("https://api.myanimelist.net/v2/anime/21/my_list_status", text="null")
+    aioclient_mock.delete("https://api.myanimelist.net/v2/manga/2/my_list_status", text="")
+    aioclient_mock.delete("https://api.myanimelist.net/v2/anime/99/my_list_status", status=404, text="null")
+    await api.async_delete_list_status(21)
+    await api.async_delete_manga_list_status(2)
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE", "DELETE"]
+    with pytest.raises(MyAnimeListRequestError) as raised:
+        await api.async_delete_list_status(99)
+    assert raised.value.status == 404
+
+
+async def test_removed_season_is_no_news(hass: HomeAssistant, client) -> None:
+    """Removing a season you were watching lists it under New seasons again, without a message."""
+    device_id, calls = add_phone(hass)
+    sequel = UpcomingAnime(id=50, title="Finished show 2", prequels=(10,))
+    client["async_get_list"].side_effect = lambda: [
+        *anime_list(),
+        AnimeEntry(id=50, title="Finished show 2", list_status="watching"),
+    ]
+    with patch.object(AniListClient, "async_get_season_anime", AsyncMock(return_value=[sequel])):
+        await setup_entry(hass, new_seasons=True, notify_new_season=True, notify_devices=[device_id])
+        assert hass.states.get("sensor.anime_tracker_new_seasons").state == "0"
+        await hass.services.async_call(DOMAIN, "remove_anime", {"anime_id": 50}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.anime_tracker_new_seasons").state == "1"
+        assert calls == []
 
 
 async def test_new_episode_message(hass: HomeAssistant, client) -> None:
