@@ -96,6 +96,14 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _genres(value: Any) -> tuple[str, ...]:
+    """The names of the genres, themes and demographics MyAnimeList gives, each once."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    names = (_text(_mapping(item).get("name")) for item in value)
+    return tuple(dict.fromkeys(name for name in names if name))
+
+
 def parse_datetime(value: Any) -> datetime | None:
     """Parse an ISO 8601 timestamp from MyAnimeList into an aware UTC datetime."""
     if not isinstance(value, str) or not value:
@@ -144,6 +152,7 @@ class AnimeEntry:
     broadcast_time: str | None = None
     mean: float | None = None
     season: str | None = None
+    genres: tuple[str, ...] = ()
     on_list: bool = True
     list_status: str = PLAN_TO_WATCH
     score: int = 0
@@ -264,6 +273,7 @@ def parse_list_item(raw: Mapping[str, Any]) -> AnimeEntry | None:
         broadcast_time=_text(broadcast.get("start_time")),
         mean=_float(node.get("mean")),
         season=season_text,
+        genres=_genres(node.get("genres")),
         on_list=bool(list_status),
         list_status=_text(list_status.get("status")) or PLAN_TO_WATCH,
         score=_int(list_status.get("score")),
@@ -587,6 +597,122 @@ def card_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
     }
 
 
+# ---- Your taste ----
+
+# With fewer anime that have a score of yours, nothing is said about your taste.
+TASTE_MIN_SCORED = 10
+# Every genre counts as if this many more anime in it had your usual score, so a few high scores do not decide.
+TASTE_PRIOR = 10
+# How much the mean score of others counts next to your genres, and from which difference it stops counting more.
+TASTE_MEAN_WEIGHT = 0.3
+TASTE_MEAN_CAP = 1.5
+# A genre is named as a reason with at least this many scores, and when it is clearly above your usual score.
+TASTE_WHY_MIN_COUNT = 3
+TASTE_WHY_MIN_WEIGHT = 0.05
+TASTE_WHY_MAX = 2
+
+
+@dataclass(frozen=True, slots=True)
+class GenreTaste:
+    """What you gave the anime of one genre."""
+
+    count: int
+    mean: float
+    # How far above (or below) your usual score, pulled towards 0 when there are only a few.
+    weight: float
+
+
+@dataclass(frozen=True, slots=True)
+class Taste:
+    """The genres you give high and low scores, from the scores on your list."""
+
+    count: int
+    mean: float
+    # The average that others gave the anime you scored.
+    others_mean: float | None
+    genres: Mapping[str, GenreTaste]
+
+    def match(self, genres: Iterable[str], mean: float | None) -> float | None:
+        """How well an anime fits: 0 is what you usually watch, higher is better. None without genres."""
+        names = tuple(genres)
+        if not names:
+            return None
+        value = sum(self.genres[name].weight for name in names if name in self.genres)
+        if mean and self.others_mean:
+            difference = max(-TASTE_MEAN_CAP, min(TASTE_MEAN_CAP, mean - self.others_mean))
+            value += TASTE_MEAN_WEIGHT * difference
+        return round(value, 3)
+
+    def why(self, genres: Iterable[str]) -> list[str]:
+        """The genres that make it fit, the strongest first."""
+        liked = [
+            name
+            for name in genres
+            if (known := self.genres.get(name)) is not None
+            and known.count >= TASTE_WHY_MIN_COUNT
+            and known.weight >= TASTE_WHY_MIN_WEIGHT
+        ]
+        return sorted(liked, key=lambda name: -self.genres[name].weight)[:TASTE_WHY_MAX]
+
+    def as_dict(self) -> dict[str, Any]:
+        """For the card, which shows it behind the reason."""
+        return {
+            "count": self.count,
+            "mean": round(self.mean, 2),
+            "genres": {
+                name: {"count": genre.count, "mean": round(genre.mean, 2)} for name, genre in self.genres.items()
+            },
+        }
+
+
+def taste_of(entries: Iterable[AnimeEntry]) -> Taste | None:
+    """Your taste, from the anime you gave a score; None when there are too few."""
+    scored = [entry for entry in entries if entry.on_list and entry.score > 0 and entry.genres]
+    if len(scored) < TASTE_MIN_SCORED:
+        return None
+    mean = sum(entry.score for entry in scored) / len(scored)
+    scores: dict[str, list[int]] = {}
+    for entry in scored:
+        for name in entry.genres:
+            scores.setdefault(name, []).append(entry.score)
+    others = [entry.mean for entry in scored if entry.mean]
+    return Taste(
+        count=len(scored),
+        mean=mean,
+        others_mean=sum(others) / len(others) if others else None,
+        genres={
+            name: GenreTaste(
+                count=len(given),
+                mean=sum(given) / len(given),
+                weight=sum(score - mean for score in given) / (len(given) + TASTE_PRIOR),
+            )
+            for name, given in sorted(scores.items())
+        },
+    )
+
+
+def _taste_fields(genres: tuple[str, ...], mean: float | None, taste: Taste | None) -> dict[str, Any]:
+    return {
+        "genres": list(genres),
+        "match": taste.match(genres, mean) if taste is not None else None,
+        "why": taste.why(genres) if taste is not None else [],
+    }
+
+
+def list_item(entry: AnimeEntry, prefer_english: bool, taste: Taste | None = None) -> dict[str, Any]:
+    """An entry with what the card filters and sorts My list by."""
+    item = card_item(entry, prefer_english)
+    item.update(
+        {
+            "mean": entry.mean,
+            "season": entry.season,
+            "minutes": entry.episode_minutes,
+            **_taste_fields(entry.genres, entry.mean, taste),
+        }
+    )
+    return item
+
+
 def search_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
     """An anime found by a search or suggested by MyAnimeList; status is None when it is not on your list."""
     item = card_item(entry, prefer_english)
@@ -596,6 +722,7 @@ def search_item(entry: AnimeEntry, prefer_english: bool) -> dict[str, Any]:
             "score": (entry.score or None) if entry.on_list else None,
             "mean": entry.mean,
             "season": entry.season,
+            "genres": list(entry.genres),
             "total": entry.num_episodes or None,
             "picture": entry.picture_large or entry.picture,
         }
@@ -709,6 +836,7 @@ class MangaEntry:
     num_chapters: int = 0
     num_volumes: int = 0
     mean: float | None = None
+    genres: tuple[str, ...] = ()
     on_list: bool = True
     list_status: str = PLAN_TO_READ
     score: int = 0
@@ -758,6 +886,7 @@ def parse_manga_item(raw: Mapping[str, Any]) -> MangaEntry | None:
         num_chapters=_int(node.get("num_chapters")),
         num_volumes=_int(node.get("num_volumes")),
         mean=_float(node.get("mean")),
+        genres=_genres(node.get("genres")),
         on_list=bool(list_status),
         list_status=_text(list_status.get("status")) or PLAN_TO_READ,
         score=_int(list_status.get("score")),
@@ -838,6 +967,11 @@ def manga_card_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
     }
 
 
+def manga_list_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
+    """A manga with what the card filters and sorts My list by."""
+    return {**manga_card_item(entry, prefer_english), "mean": entry.mean, "genres": list(entry.genres)}
+
+
 def manga_search_item(entry: MangaEntry, prefer_english: bool) -> dict[str, Any]:
     """A manga found by a search; status is None when it is not on your list."""
     item = manga_card_item(entry, prefer_english)
@@ -901,23 +1035,31 @@ def season_items(
     season: str,
     prefer_english: bool,
     limit: int,
+    taste: Taste | None = None,
+    extra: int = 0,
 ) -> list[dict[str, Any]]:
     """The anime that start this season, most popular first (the order MyAnimeList gives).
 
     Only new anime: series that continue from an earlier season are left out. Anime on your
-    list are always included, the others up to limit.
+    list are always included, the others up to limit. Of the less popular ones, the extra ones
+    that fit your taste best are there too.
     """
     label = f"{season} {year}"
+    found = [
+        entry
+        for entry in season_entries
+        if entry.season == label and (entry.media_type or "tv") in SEASON_MEDIA_TYPES
+    ]
+    others = [entry for entry in found if entry.id not in on_list]
+    keep = {entry.id for entry in others[:limit]}
+    if taste is not None and extra > 0:
+        fits = [(taste.match(entry.genres, entry.mean) or 0, entry.id) for entry in others[limit:]]
+        keep.update(anime_id for match, anime_id in sorted(fits, reverse=True)[:extra] if match > 0)
     items: list[dict[str, Any]] = []
-    others = 0
-    for entry in season_entries:
-        if entry.season != label or (entry.media_type or "tv") not in SEASON_MEDIA_TYPES:
-            continue
+    for entry in found:
         mine = on_list.get(entry.id)
-        if mine is None:
-            if others >= limit:
-                continue
-            others += 1
+        if mine is None and entry.id not in keep:
+            continue
         items.append(
             {
                 "id": entry.id,
@@ -932,6 +1074,7 @@ def season_items(
                 "watched": mine.episodes_watched if mine else None,
                 "rewatching": mine.is_rewatching if mine else False,
                 "score": (mine.score or None) if mine else None,
+                **_taste_fields(entry.genres, entry.mean, taste),
             }
         )
     return items

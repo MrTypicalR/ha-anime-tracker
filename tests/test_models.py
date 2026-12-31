@@ -481,6 +481,92 @@ class SeasonTests(unittest.TestCase):
         self.assertEqual(len(m.season_items(season, {}, 2027, "winter", False, limit=10)), 3)
 
 
+class TasteTests(unittest.TestCase):
+    @staticmethod
+    def scored():
+        """Twenty anime: Action gets high scores, Romance low ones, and one Horror a 10."""
+        items = [entry(id=i, score=9, genres=("Action", "School"), mean=7.0) for i in range(1, 11)]
+        items += [entry(id=i, score=7, genres=("Romance", "School"), mean=8.0) for i in range(11, 20)]
+        return [*items, entry(id=20, score=10, genres=("Horror",))]
+
+    def test_genres_parsed(self):
+        node = {"id": 1, "genres": [{"id": 1, "name": "Action"}, {"id": 1, "name": "Action"}, {"name": ""}, "x", None]}
+        self.assertEqual(m.parse_list_item({"node": node}).genres, ("Action",))
+        self.assertEqual(m.parse_manga_item({"node": node}).genres, ("Action",))
+        self.assertEqual(m.parse_list_item({"node": {"id": 1}}).genres, ())
+        self.assertEqual(m.parse_list_item({"node": {"id": 1, "genres": "Action"}}).genres, ())
+
+    def test_too_few_scores(self):
+        self.assertIsNone(m.taste_of(self.scored()[:9]))
+        # Without a score, without genres, or not on the list does not count.
+        others = [entry(id=50, genres=("Action",)), entry(id=51, score=8), entry(id=52, score=8, genres=("Action",), on_list=False)]
+        self.assertIsNone(m.taste_of([*self.scored()[:9], *others]))
+        self.assertEqual(m.taste_of([*self.scored()[:10], *others]).count, 10)
+
+    def test_taste(self):
+        taste = m.taste_of(self.scored())
+        self.assertEqual(taste.count, 20)
+        self.assertAlmostEqual(taste.mean, 8.15)
+        self.assertAlmostEqual(taste.others_mean, 142 / 19)
+        self.assertEqual((taste.genres["Action"].count, taste.genres["Action"].mean), (10, 9))
+        self.assertAlmostEqual(taste.genres["Action"].weight, 10 * 0.85 / 20)
+        self.assertLess(taste.genres["Romance"].weight, 0)
+        # One 10 says less than ten 9s.
+        self.assertLess(taste.genres["Horror"].weight, taste.genres["Action"].weight)
+        self.assertEqual(taste.as_dict()["genres"]["Action"], {"count": 10, "mean": 9})
+
+    def test_match(self):
+        taste = m.taste_of(self.scored())
+        action, romance = taste.match(("Action",), None), taste.match(("Romance",), None)
+        self.assertGreater(action, 0)
+        self.assertLess(romance, 0)
+        self.assertEqual(taste.match(("Unknown",), None), 0)
+        self.assertIsNone(taste.match((), 9.0))
+        # The score of others counts a little, and no more than its cap.
+        self.assertGreater(taste.match(("Action",), 8.5), action)
+        self.assertLess(taste.match(("Action",), 6.5), action)
+        self.assertAlmostEqual(taste.match(("Action",), 1.0), action - m.TASTE_MEAN_WEIGHT * m.TASTE_MEAN_CAP, places=3)
+        self.assertGreater(taste.match(("Action",), 1.0), romance)
+
+    def test_why(self):
+        taste = m.taste_of(self.scored())
+        # Horror has only one score and Romance a low one; School is just the usual.
+        self.assertEqual(taste.why(("Romance", "Horror", "School", "Action")), ["Action"])
+        self.assertEqual(taste.why(("Romance",)), [])
+
+    def test_list_items(self):
+        taste = m.taste_of(self.scored())
+        item = m.list_item(entry(genres=("Action",), mean=7.9, season="fall 2026", episode_minutes=23), False, taste)
+        self.assertEqual((item["genres"], item["mean"], item["season"], item["minutes"]), (["Action"], 7.9, "fall 2026", 23))
+        self.assertGreater(item["match"], 0)
+        self.assertEqual(item["why"], ["Action"])
+        plain = m.list_item(entry(genres=("Action",)), False)
+        self.assertEqual((plain["match"], plain["why"]), (None, []))
+        book = m.manga_list_item(m.MangaEntry(id=1, title="Book", genres=("Drama",), mean=8.1), False)
+        self.assertEqual((book["genres"], book["mean"]), (["Drama"], 8.1))
+
+    def test_season(self):
+        taste = m.taste_of(self.scored())
+        base = {"season": "winter 2027", "media_type": "tv"}
+        season = [
+            entry(id=101, genres=("Romance",), **base),
+            entry(id=102, genres=("Romance",), **base),
+            entry(id=103, genres=("Unknown",), **base),
+            entry(id=104, genres=("Action", "School"), **base),
+            entry(id=105, genres=("Action",), **base),
+            entry(id=106, **base),
+        ]
+        ids = lambda **options: [i["id"] for i in m.season_items(season, {}, 2027, "winter", False, 1, **options)]
+        self.assertEqual(ids(), [101])
+        # The less popular ones that fit come too, in the order of popularity; what does not fit stays out.
+        self.assertEqual(ids(taste=taste, extra=1), [101, 105])
+        self.assertEqual(ids(taste=taste, extra=9), [101, 104, 105])
+        items = m.season_items(season, {}, 2027, "winter", False, 9, taste, 9)
+        self.assertEqual(len(items), 6)
+        self.assertEqual(items[4]["why"], ["Action"])
+        self.assertIsNone(items[5]["match"])
+
+
 class ByStatusTests(unittest.TestCase):
     def test_anime(self):
         old = entry(id=1, title="Old", list_status="plan_to_watch", updated_at=NOW - timedelta(days=9))

@@ -10,12 +10,13 @@
  *   max_items: 12         (optional) titles under Watching
  *   upcoming_days: 7      (optional) days under Coming up
  *   season_items: 12      (optional) anime under This season
+ *   season_sort: taste    (optional) taste | popular; how This season is sorted at first
  *   show_stats, show_watching, show_upcoming, show_reading, show_list, show_new_seasons, show_season: true | false
  *   show_year: true | false | always   (optional) the year overview, from 31 December to 31 January
  *   entry_id: ...         (optional) which account, when there are several
  */
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const DOMAIN = 'anime_tracker';
 
 const STRINGS = {
@@ -44,7 +45,8 @@ const STRINGS = {
     mean: 'Mean score',
     completed: 'Completed',
     plan: 'Plan to watch',
-    watched_toast: '{title}: episode {n} watched',
+    step_undo: 'Take back episode {n} of {title}',
+    step_undo_chapter: 'Take back chapter {n} of {title}',
     completed_toast: '{title} completed',
     undo: 'Undo',
     undone: 'Undone',
@@ -68,7 +70,6 @@ const STRINGS = {
     vol: 'Vol. {n}',
     vol_of: 'Vol. {n} of {t}',
     reread: 'Reread',
-    chapter_toast: '{title}: chapter {n} read',
     manga_completed_toast: '{title} completed',
     chapter_label: 'Mark chapter {n} of {title} as read',
     more_manga: 'All {n} on MyAnimeList',
@@ -158,6 +159,35 @@ const STRINGS = {
     year_eps: '{n} ep.',
     year_note: 'Estimated from the start and finish dates on your list. From next year it counts exactly.',
     cfg_show_year: 'Year overview',
+    filter: 'Filter',
+    filter_genre: 'Genre',
+    filter_length: 'Length',
+    filter_type: 'Type',
+    filter_score: 'Score',
+    filter_all: { genre: 'All genres', length: 'Any length', type: 'All types', score: 'Any score' },
+    filter_clear: 'Clear',
+    filter_count: '{n} of {t}',
+    filter_none: 'Nothing matches this filter.',
+    lengths: { short: 'Up to 13 eps', medium: '14 to 26 eps', long: 'Over 26 eps' },
+    types: { series: 'Series', movie: 'Movies', special: 'OVA and specials' },
+    score_others: 'Average on MyAnimeList',
+    score_own: 'Your score',
+    score_from: '★ {n} or higher',
+    score_own_from: 'You gave {n} or higher',
+    score_open: 'No score yet',
+    average: 'avg. {n}',
+    sort: 'Sort by',
+    sorts: { recent: 'Last changed', match: 'Your taste', mean: 'Average score', own: 'Your score', short: 'Shortest first', newest: 'Newest first', title: 'Title A–Z' },
+    by_taste: 'Your taste',
+    by_popular: 'Popular',
+    season_sort: 'Sort this season',
+    why_label: 'Why {title} fits you',
+    why_title: 'Why this fits you',
+    why_intro: 'You give anime an average of {m}. For the genres of this one:',
+    why_count: '{n} anime with your score',
+    why_new: 'no scores yet',
+    why_others: 'Others give it an average of {n}. That counts a little too.',
+    cfg_season_sort: 'Sort This season by',
   },
   nl: {
     title: 'Anime',
@@ -184,7 +214,8 @@ const STRINGS = {
     mean: 'Gem. score',
     completed: 'Voltooid',
     plan: 'Wil ik zien',
-    watched_toast: '{title}: aflevering {n} gekeken',
+    step_undo: 'Aflevering {n} van {title} terugnemen',
+    step_undo_chapter: 'Hoofdstuk {n} van {title} terugnemen',
     completed_toast: '{title} voltooid',
     undo: 'Ongedaan maken',
     undone: 'Teruggezet',
@@ -208,7 +239,6 @@ const STRINGS = {
     vol: 'Deel {n}',
     vol_of: 'Deel {n} van {t}',
     reread: 'Opnieuw',
-    chapter_toast: '{title}: hoofdstuk {n} gelezen',
     manga_completed_toast: '{title} uitgelezen',
     chapter_label: 'Hoofdstuk {n} van {title} gelezen',
     more_manga: 'Alle {n} op MyAnimeList',
@@ -298,6 +328,35 @@ const STRINGS = {
     year_eps: '{n} afl.',
     year_note: 'Geschat uit de begin- en einddata op je lijst. Vanaf volgend jaar telt het precies.',
     cfg_show_year: 'Jaaroverzicht',
+    filter: 'Filter',
+    filter_genre: 'Genre',
+    filter_length: 'Lengte',
+    filter_type: 'Soort',
+    filter_score: 'Score',
+    filter_all: { genre: 'Alle genres', length: 'Elke lengte', type: 'Alle soorten', score: 'Elke score' },
+    filter_clear: 'Wissen',
+    filter_count: '{n} van {t}',
+    filter_none: 'Niets past bij dit filter.',
+    lengths: { short: 'T/m 13 afl.', medium: '14 t/m 26 afl.', long: 'Meer dan 26 afl.' },
+    types: { series: 'Series', movie: 'Films', special: 'OVA en specials' },
+    score_others: 'Gemiddeld op MyAnimeList',
+    score_own: 'Jouw cijfer',
+    score_from: '★ {n} of hoger',
+    score_own_from: 'Zelf een {n} of hoger',
+    score_open: 'Nog geen cijfer',
+    average: 'gem. {n}',
+    sort: 'Sorteren op',
+    sorts: { recent: 'Laatst gewijzigd', match: 'Jouw smaak', mean: 'Gemiddelde score', own: 'Jouw cijfer', short: 'Kortste eerst', newest: 'Nieuwste eerst', title: 'Titel A–Z' },
+    by_taste: 'Jouw smaak',
+    by_popular: 'Populair',
+    season_sort: 'Dit seizoen sorteren',
+    why_label: 'Waarom {title} bij je past',
+    why_title: 'Waarom dit bij je past',
+    why_intro: 'Je geeft anime gemiddeld een {m}. Voor de genres van deze:',
+    why_count: '{n} anime met jouw cijfer',
+    why_new: 'nog geen cijfers',
+    why_others: 'Anderen geven hem gemiddeld een {n}. Dat telt een beetje mee.',
+    cfg_season_sort: 'Dit seizoen sorteren op',
   },
 };
 
@@ -310,6 +369,67 @@ const LIST_TABS = {
 const REMOVE = 'remove';
 // The sensors whose change means the list itself changed.
 const LIST_SENSORS = ['watching', 'completed', 'plan_to_watch', 'on_hold', 'dropped', 'total_entries', 'reading', 'manga_completed', 'plan_to_read'];
+
+// How long the button to take back a +1 stays, after the last +1.
+const STEP_UNDO_MS = 15000;
+// Dutch names of the genres, themes and demographics of MyAnimeList that differ from the English ones.
+const GENRES_NL = {
+  Action: 'Actie', Adventure: 'Avontuur', 'Avant Garde': 'Avant-garde', 'Award Winning': 'Bekroond', Comedy: 'Komedie', Gourmet: 'Eten en koken',
+  Mystery: 'Mysterie', Romance: 'Romantiek', Sports: 'Sport', Supernatural: 'Bovennatuurlijk', Suspense: 'Spanning', Erotica: 'Erotiek',
+  'Adult Cast': 'Volwassen personages', Anthropomorphic: 'Pratende dieren', Childcare: 'Kinderen opvoeden', 'Combat Sports': 'Vechtsport',
+  Delinquents: 'Straatjeugd', Educational: 'Leerzaam', 'Gag Humor': 'Slapstick', 'High Stakes Game': 'Spel op leven en dood', Historical: 'Historisch',
+  'Idols (Female)': 'Idols (vrouwen)', 'Idols (Male)': 'Idols (mannen)', 'Love Polygon': 'Liefdesdriehoek', 'Magical Sex Shift': 'Van geslacht veranderd',
+  'Martial Arts': 'Vechtkunsten', Medical: 'Medisch', Military: 'Leger', Music: 'Muziek', Mythology: 'Mythologie', 'Organized Crime': 'Misdaad',
+  'Otaku Culture': 'Otaku-cultuur', Parody: 'Parodie', 'Performing Arts': 'Podiumkunsten', Pets: 'Huisdieren', Psychological: 'Psychologisch',
+  Racing: 'Racen', Reincarnation: 'Reïncarnatie', School: 'School', Showbiz: 'Showbizz', Space: 'Ruimte', 'Strategy Game': 'Strategisch spel',
+  'Super Power': 'Superkrachten', Survival: 'Overleven', 'Team Sports': 'Teamsport', 'Time Travel': 'Tijdreizen', 'Video Game': 'Videogame',
+  'Visual Arts': 'Beeldende kunst', Workplace: 'Werk', Kids: 'Kinderen',
+};
+const NO_FILTER = { genre: '', length: '', type: '', score: '' };
+const LENGTHS = { short: [1, 13], medium: [14, 26], long: [27, Infinity] };
+const SCORES = ['others-8', 'others-7.5', 'others-7', 'own-9', 'own-8', 'own-7', 'open'];
+
+/* The number of episodes; for something still running without a known total, those that aired. */
+const episodesOf = (item) => Number(item.total) || Number(item.aired) || 0;
+const typeOf = (kind, item) => {
+  const type = String(item.media_type || '');
+  if (kind === 'manga') return type;
+  if (type === 'movie') return 'movie';
+  return ['tv', 'ona', ''].includes(type) ? 'series' : 'special';
+};
+/* Whether an anime or manga passes the filter; "without" leaves one part of the filter out. */
+const passes = (kind, item, filter, without = '') => {
+  const on = (key) => (key === without ? '' : filter[key]);
+  if (on('genre') && !(Array.isArray(item.genres) && item.genres.includes(filter.genre))) return false;
+  if (on('type') && typeOf(kind, item) !== filter.type) return false;
+  if (on('length') && kind === 'anime') {
+    const [from, to] = LENGTHS[filter.length];
+    const count = episodesOf(item);
+    if (!count || count < from || count > to) return false;
+  }
+  const score = on('score');
+  if (score === 'open') return !(Number(item.score) > 0);
+  if (score) {
+    const [whose, from] = score.split('-');
+    return Number(whose === 'own' ? item.score : item.mean) >= Number(from);
+  }
+  return true;
+};
+const SEASON_ORDER = { winter: 0, spring: 1, summer: 2, fall: 3 };
+const seasonRank = (item) => {
+  const [season, year] = String(item.season || '').split(' ');
+  return Number(year) > 0 ? Number(year) * 4 + (SEASON_ORDER[season] ?? 0) : 0;
+};
+const runtimeOf = (item) => (episodesOf(item) ? episodesOf(item) * (Number(item.minutes) || 24) : Infinity);
+/* How each order compares two items. The list comes in the order of the last change, which stays the order of what is equal. */
+const SORTS = {
+  match: (a, b) => (b.match ?? -99) - (a.match ?? -99),
+  mean: (a, b) => (Number(b.mean) || 0) - (Number(a.mean) || 0),
+  own: (a, b) => (Number(b.score) || 0) - (Number(a.score) || 0),
+  short: (a, b) => (runtimeOf(a) === runtimeOf(b) ? 0 : runtimeOf(a) - runtimeOf(b)),
+  newest: (a, b) => seasonRank(b) - seasonRank(a),
+  title: (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base', numeric: true }),
+};
 
 const strings = (lang) => STRINGS[String(lang || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en'];
 const esc = (value) =>
@@ -355,6 +475,10 @@ class Fmt {
 
   time(date) {
     return this._time.format(date);
+  }
+
+  genre(name) {
+    return (this.t === STRINGS.nl && GENRES_NL[name]) || String(name);
   }
 
   dayKey(date) {
@@ -484,6 +608,15 @@ const CSS = `
   .add:active { transform: scale(0.94); }
   .add:disabled { opacity: 0.6; cursor: default; }
   .add:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  /* The button to take a +1 back hangs under it, so the +1 stays where it is while you press it again. */
+  .item.steps { min-height: 120px; box-sizing: border-box; }
+  .steps-wrap { position: relative; flex: none; }
+  .back { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); width: 34px; height: 34px; padding: 0; border: none;
+    border-radius: 50%; cursor: pointer; display: grid; place-items: center; background: transparent; color: var(--primary-color); }
+  .back ha-icon { --mdc-icon-size: 20px; }
+  .back:hover { background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .back:disabled { opacity: 0.4; cursor: default; }
+  .back:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
     animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -532,6 +665,32 @@ const CSS = `
   select.status:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
   select.status:disabled { opacity: 0.6; cursor: default; }
   select.status option { color: var(--primary-text-color); background: var(--card-background-color, #fff); }
+  .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+  .filters .status-wrap, .filters select.status { width: 100%; }
+  select.status.pick { min-height: 34px; font-size: 13px; padding: 5px 26px 5px 12px; box-sizing: border-box; }
+  select.status.pick.on { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
+  select.status optgroup { color: var(--secondary-text-color); background: var(--card-background-color, #fff); }
+  .filter-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; }
+  .filter-btn ha-icon { --mdc-icon-size: 18px; }
+  .filter-btn[aria-expanded='true'] { background: var(--tracker-tile); }
+  .filter-btn.on { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
+  .filter-btn:focus-visible, .why:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .filter-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 13px;
+    color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .filter-line .text-btn { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .genres { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .why { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; align-self: flex-start; padding: 3px 0; border: none; cursor: pointer;
+    background: transparent; color: var(--primary-color); font: inherit; font-size: 12px; font-weight: 500; text-align: start; border-radius: 6px; }
+  .why span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .why ha-icon { flex: none; --mdc-icon-size: 14px; }
+  .why:hover span { text-decoration: underline; }
+  .why-list { display: flex; flex-direction: column; gap: 10px; }
+  .why-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 14px; }
+  .why-row .n { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .why-row .c { font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .why-row .up { color: var(--primary-color); }
   .status-wrap.on-tile { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); }
   .status-wrap.on-tile::after { color: var(--text-primary-color, #fff); }
   .on-tile select.status { min-height: 24px; padding: 2px 20px 2px 8px; font-size: 11px; font-weight: 600; border-color: transparent;
@@ -671,7 +830,13 @@ class AnimeTrackerCard extends HTMLElement {
     this._manga = [];
     this._season = [];
     this._newSeasons = [];
-    this._list = { media: 'anime', status: 'plan_to_watch', shown: 0, data: null, key: '', loading: '', failed: false };
+    this._list = { media: 'anime', status: 'plan_to_watch', shown: 0, data: null, key: '', loading: '', failed: false, open: false };
+    // The filter and the order of My list, for anime and manga apart; the tips use the filter for anime too.
+    this._filters = { anime: { ...NO_FILTER }, manga: { ...NO_FILTER } };
+    this._sorts = { anime: 'recent', manga: 'recent' };
+    this._seasonSort = '';
+    // What each +1 changed, to take them back one by one: "a21" -> { steps: [...], timer }.
+    this._steps = new Map();
     this.shadowRoot.addEventListener('click', (event) => this._onClick(event));
     this.shadowRoot.addEventListener('change', (event) => this._onChange(event));
   }
@@ -693,6 +858,19 @@ class AnimeTrackerCard extends HTMLElement {
             { name: 'max_items', default: 12, selector: { number: { min: 1, max: 50, mode: 'box' } } },
             { name: 'upcoming_days', default: 7, selector: { number: { min: 1, max: 14, mode: 'box' } } },
             { name: 'season_items', default: 12, selector: { number: { min: 1, max: 30, mode: 'box' } } },
+            {
+              name: 'season_sort',
+              default: 'taste',
+              selector: {
+                select: {
+                  mode: 'dropdown',
+                  options: [
+                    { value: 'taste', label: t.by_taste },
+                    { value: 'popular', label: t.by_popular },
+                  ],
+                },
+              },
+            },
           ],
         },
         {
@@ -720,6 +898,7 @@ class AnimeTrackerCard extends HTMLElement {
       max_items: 12,
       upcoming_days: 7,
       season_items: 12,
+      season_sort: 'taste',
       show_stats: true,
       show_watching: true,
       show_upcoming: true,
@@ -789,7 +968,8 @@ class AnimeTrackerCard extends HTMLElement {
       keys,
       keys ? Object.values(keys).map((id) => this._hass.states[id]?.last_updated) : null,
       [...this._pending],
-      [this._list.media, this._list.status, this._list.shown, this._list.key, this._list.loading, this._list.failed],
+      [this._list.media, this._list.status, this._list.shown, this._list.key, this._list.loading, this._list.failed, this._list.open],
+      [this._filters, this._sorts, this._seasonSort, [...this._steps].map(([key, { steps }]) => [key, steps.length])],
     ]);
     if (!force && signature === this._signature) return;
     this._signature = signature;
@@ -918,9 +1098,12 @@ class AnimeTrackerCard extends HTMLElement {
     const button =
       total && watched >= total
         ? ''
-        : `<button class="add" data-action="add" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>`;
+        : `<div class="steps-wrap">
+            <button class="add" data-action="add" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>
+            ${this._backButton('a', id, pending, fill(t.step_undo, { n: watched, title: item.title }))}
+          </div>`;
     return `
-      <div class="item${behind > 0 ? ' has-new' : ''}">
+      <div class="item${button ? ' steps' : ''}${behind > 0 ? ' has-new' : ''}">
         <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
           picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
         }</a>
@@ -933,6 +1116,42 @@ class AnimeTrackerCard extends HTMLElement {
         </div>
         ${button}
       </div>`;
+  }
+
+  /* After a +1: a small button that takes the last one back. */
+  _backButton(kind, id, pending, label) {
+    if (!this._steps.has(`${kind}${id}`)) return '';
+    return `<button class="back" data-action="step-back" data-kind="${kind}" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(
+      label
+    )}"><ha-icon icon="mdi:undo"></ha-icon></button>`;
+  }
+
+  /* Remembers what a +1 changed, for STEP_UNDO_MS after the last one. */
+  _keepStep(key, before) {
+    const known = this._steps.get(key);
+    clearTimeout(known?.timer);
+    this._steps.set(key, { steps: [...(known?.steps || []), before], timer: setTimeout(() => this._dropSteps(key), STEP_UNDO_MS) });
+  }
+
+  _dropSteps(key) {
+    clearTimeout(this._steps.get(key)?.timer);
+    if (this._steps.delete(key)) this._render();
+  }
+
+  async _stepBack(kind, id) {
+    const key = `${kind}${id}`;
+    const known = this._steps.get(key);
+    if (!known || !this._hass || this._pending.has(key)) return;
+    clearTimeout(known.timer);
+    this._pending.add(key);
+    this._render(true);
+    const before = known.steps[known.steps.length - 1];
+    const done = await (kind === 'm' ? this._undoManga(id, before) : this._undo(id, before));
+    const steps = done ? known.steps.slice(0, -1) : known.steps;
+    if (steps.length) this._steps.set(key, { steps, timer: setTimeout(() => this._dropSteps(key), STEP_UNDO_MS) });
+    else this._steps.delete(key);
+    this._pending.delete(key);
+    this._render(true);
   }
 
   /* How long it takes to catch up, and when you are caught up at your pace (from the integration). */
@@ -1041,9 +1260,12 @@ class AnimeTrackerCard extends HTMLElement {
     const button =
       total && read >= total
         ? ''
-        : `<button class="add" data-action="chapter" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>`;
+        : `<div class="steps-wrap">
+            <button class="add" data-action="chapter" data-id="${id}" ${pending ? 'disabled' : ''} aria-label="${esc(label)}" title="${esc(label)}">${pending ? '<span class="spin"></span>' : '+1'}</button>
+            ${this._backButton('m', id, pending, fill(t.step_undo_chapter, { n: read, title: item.title }))}
+          </div>`;
     return `
-      <div class="item">
+      <div class="item${button ? ' steps' : ''}">
         <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
           picture ? `<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''
         }</a>
@@ -1068,8 +1290,22 @@ class AnimeTrackerCard extends HTMLElement {
     const items = Array.isArray(attrs.items) ? attrs.items : [];
     this._season = items;
     const max = Math.max(1, Number(this._config.season_items) || 12);
-    // Anime on your list first, then the most popular others, in the order MyAnimeList gives.
-    const shown = [...items.filter((item) => item.status), ...items.filter((item) => !item.status)].slice(0, Math.max(max, items.filter((item) => item.status).length));
+    // Anime on your list first, then the others: what fits your taste best, or the most popular (the order MyAnimeList gives).
+    const taste = attrs.taste && typeof attrs.taste === 'object' ? attrs.taste : null;
+    if (taste) this._taste = taste;
+    const byTaste = Boolean(taste) && (this._seasonSort || this._config.season_sort) !== 'popular';
+    const mine = items.filter((item) => item.status);
+    const others = items.filter((item) => !item.status);
+    if (byTaste) others.sort(SORTS.match);
+    const shown = [...mine, ...others].slice(0, Math.max(max, mine.length));
+    const order = taste
+      ? `<div class="media" role="group" aria-label="${esc(t.season_sort)}">${[
+          ['taste', t.by_taste],
+          ['popular', t.by_popular],
+        ]
+          .map(([sort, label]) => `<button data-action="season-sort" data-sort="${sort}" aria-pressed="${(sort === 'taste') === byTaste}">${esc(label)}</button>`)
+          .join('')}</div>`
+      : '';
     const name = t.seasons[attrs.season] ? `${t.seasons[attrs.season]} ${attrs.year}` : '';
     const link = httpsUrl(attrs.url);
     const body = shown.length
@@ -1077,7 +1313,7 @@ class AnimeTrackerCard extends HTMLElement {
       : `<div class="empty">${esc(t.nothing_season)}</div>`;
     return `
       <section>
-        <h2>${esc(t.season)}${name ? `<span class="count">${esc(name)}</span>` : ''}</h2>
+        <div class="list-head"><h2>${esc(t.season)}${name ? `<span class="count">${esc(name)}</span>` : ''}</h2>${order}</div>
         ${body}
         ${link ? `<a class="more" href="${esc(link)}" target="_blank" rel="noreferrer">${esc(t.season_more)}</a>` : ''}
       </section>`;
@@ -1115,7 +1351,17 @@ class AnimeTrackerCard extends HTMLElement {
         </div>
         <a class="tile-title" href="${esc(url)}" target="_blank" rel="noreferrer"${hint ? ` title="${esc(hint)}"` : ''}>${esc(item.title)}</a>
         ${meta.length ? `<div class="tile-meta">${esc(meta.join(' · '))}</div>` : ''}
+        ${this._whyButton(item, fmt)}
       </div>`;
+  }
+
+  /* The genres that make an anime fit your taste; opens the explanation. Nothing when it does not stand out. */
+  _whyButton(item, fmt) {
+    if (!(Number(item.match) > 0) || !Array.isArray(item.why) || !item.why.length) return '';
+    const label = fill(fmt.t.why_label, { title: item.title });
+    return `<button class="why" data-action="why" data-id="${Number(item.id)}" title="${esc(label)}" aria-label="${esc(
+      `${item.why.map((name) => fmt.genre(name)).join(', ')}. ${label}`
+    )}"><ha-icon icon="mdi:heart"></ha-icon><span>${esc(item.why.map((name) => fmt.genre(name)).join(', '))}</span></button>`;
   }
 
   /* New seasons and sequels of anime you completed or are watching; hidden when there are none. */
@@ -1187,14 +1433,24 @@ class AnimeTrackerCard extends HTMLElement {
       : '';
     const data = list.data && list.data.media === list.media && list.data.status === list.status ? list.data : null;
     let body;
+    let tools = '';
     if (data) {
-      const items = Array.isArray(data.items) ? data.items : [];
+      const all = Array.isArray(data.items) ? data.items : [];
+      if (data.taste) this._taste = data.taste;
+      const filter = this._filters[list.media];
+      const sorts = this._sortsFor(data, all);
+      const sort = sorts.includes(this._sorts[list.media]) ? this._sorts[list.media] : 'recent';
+      const items = all.filter((item) => passes(list.media, item, filter));
+      if (SORTS[sort]) items.sort(SORTS[sort]);
       const rest = items.length - list.shown;
-      body = items.length
-        ? `<div class="list">${items.slice(0, list.shown).map((item) => this._listItem(list.media, item, fmt)).join('')}</div>${
-            rest > 0 ? `<button class="more-btn" data-action="list-more">${esc(t.show_more)} (${esc(fmt.number(rest, 0))})</button>` : ''
-          }`
-        : `<div class="empty">${esc(fill(t.list_empty, { status: labels[list.status] }))}</div>`;
+      if (all.length) tools = this._listTools(all, items.length, sorts, sort, fmt);
+      if (!all.length) body = `<div class="empty">${esc(fill(t.list_empty, { status: labels[list.status] }))}</div>`;
+      else if (!items.length) body = `<div class="empty">${esc(t.filter_none)}</div>`;
+      else {
+        body = `<div class="list">${items.slice(0, list.shown).map((item) => this._listItem(list.media, item, fmt, sort === 'match')).join('')}</div>${
+          rest > 0 ? `<button class="more-btn" data-action="list-more">${esc(t.show_more)} (${esc(fmt.number(rest, 0))})</button>` : ''
+        }`;
+      }
     } else {
       body = `<div class="empty">${esc(list.failed ? t.list_failed : t.list_loading)}</div>`;
     }
@@ -1206,8 +1462,118 @@ class AnimeTrackerCard extends HTMLElement {
           t.search_label
         )}" title="${esc(t.search_label)}"><ha-icon icon="mdi:magnify"></ha-icon></button></div></div>
         <div class="tabs" role="group" aria-label="${esc(t.my_list)}">${tabs}</div>
+        ${tools}
         ${body}
       </section>`;
+  }
+
+  /* The orders that make sense for what is shown. */
+  _sortsFor(data, items) {
+    const anime = data.media === 'anime';
+    return [
+      'recent',
+      ...(anime && data.taste && data.status !== 'completed' ? ['match'] : []),
+      'mean',
+      ...(items.some((item) => Number(item.score) > 0) ? ['own'] : []),
+      ...(anime ? ['short', 'newest'] : []),
+      'title',
+    ];
+  }
+
+  /* Under the tabs: the filter (folded away until asked for) and the order. */
+  _listTools(all, found, sorts, sort, fmt) {
+    const t = fmt.t;
+    const list = this._list;
+    const active = Object.values(this._filters[list.media]).filter(Boolean).length;
+    const options = sorts.map((key) => `<option value="${key}"${key === sort ? ' selected' : ''}>${esc(t.sorts[key])}</option>`).join('');
+    return `
+      <div class="list-tools">
+        <button class="filter-btn${active ? ' on' : ''}" data-action="list-filter" aria-expanded="${list.open}"><ha-icon icon="mdi:filter-variant"></ha-icon>${esc(
+          t.filter
+        )}${active ? ` · ${active}` : ''}</button>
+        <span class="status-wrap"><select class="status pick${sort === 'recent' ? '' : ' on'}" data-sort-of="${list.media}" aria-label="${esc(t.sort)}">
+          <optgroup label="${esc(t.sort)}">${options}</optgroup></select></span>
+      </div>
+      ${list.open ? this._filterSelects(list.media, all, fmt) : ''}
+      ${active ? this._filterLine(list.media, found, all.length, fmt) : ''}`;
+  }
+
+  _filterLine(media, found, total, fmt) {
+    const t = fmt.t;
+    return `<div class="filter-line"><span aria-live="polite">${esc(
+      fill(t.filter_count, { n: fmt.number(found, 0), t: fmt.number(total, 0) })
+    )}</span><button class="text-btn" data-action="filter-clear" data-media="${media}">${esc(t.filter_clear)}</button></div>`;
+  }
+
+  /* The pickers of the filter. Each choice says how many there are with the rest of the filter; choices without any are left out. */
+  _filterSelects(media, all, fmt) {
+    const t = fmt.t;
+    const filter = this._filters[media];
+    const under = (key) => all.filter((item) => passes(media, item, filter, key));
+    const count = (key, value, items) => items.filter((item) => passes(media, item, { ...NO_FILTER, [key]: value })).length;
+    const option = (key, value, label, items) => {
+      const n = count(key, value, items);
+      const chosen = filter[key] === value;
+      return n || chosen ? `<option value="${esc(value)}"${chosen ? ' selected' : ''}>${esc(label)} (${esc(fmt.number(n, 0))})</option>` : '';
+    };
+    const select = (key, options) =>
+      `<span class="status-wrap"><select class="status pick${filter[key] ? ' on' : ''}" data-filter="${key}" data-media="${media}" aria-label="${esc(
+        t[`filter_${key}`]
+      )}"><option value="">${esc(filter[key] ? t.filter_all[key] : t[`filter_${key}`])}</option>${options}</select></span>`;
+
+    const forGenre = under('genre');
+    const names = new Set(forGenre.flatMap((item) => (Array.isArray(item.genres) ? item.genres : [])));
+    if (filter.genre) names.add(filter.genre);
+    const genres = [...names]
+      .map((name) => [name, fmt.genre(name)])
+      .sort((a, b) => a[1].localeCompare(b[1], fmt.lang))
+      .map(([name, label]) => option('genre', name, label, forGenre))
+      .join('');
+
+    const forType = under('type');
+    const kinds = media === 'anime' ? Object.keys(t.types) : [...new Set([...all.map((item) => typeOf(media, item)), filter.type])].filter(Boolean).sort();
+    const typeLabel = (value) => t.types[value] || value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+    const types = kinds.map((value) => option('type', value, typeLabel(value), forType)).join('');
+
+    const forLength = media === 'anime' ? under('length') : [];
+    const lengths = Object.keys(LENGTHS)
+      .map((value) => option('length', value, t.lengths[value], forLength))
+      .join('');
+
+    const forScore = under('score');
+    const scores = (whose) =>
+      SCORES.filter((value) => value.startsWith(`${whose}-`))
+        .map((value) => option('score', value, fill(whose === 'own' ? t.score_own_from : t.score_from, { n: fmt.number(Number(value.split('-')[1]), value.includes('.') ? 1 : 0) }), forScore))
+        .join('');
+    const others = scores('others');
+    const scored = all.some((item) => Number(item.score) > 0);
+    const own = scored || filter.score.startsWith('own') || filter.score === 'open' ? scores('own') + (scored || filter.score === 'open' ? option('score', 'open', t.score_open, forScore) : '') : '';
+    const score =
+      (others ? `<optgroup label="${esc(t.score_others)}">${others}</optgroup>` : '') + (own ? `<optgroup label="${esc(t.score_own)}">${own}</optgroup>` : '');
+
+    return `<div class="filters" role="group" aria-label="${esc(t.filter)}">${select('genre', genres)}${media === 'anime' ? select('length', lengths) : ''}${select(
+      'type',
+      types
+    )}${select('score', score)}</div>`;
+  }
+
+  /* A choice in the filter or the order. */
+  _onPick(select) {
+    const root = this._dialog.contains(select) ? this._dialog : this._main;
+    const { filter: key, media, sortOf } = select.dataset;
+    if (sortOf) this._sorts[sortOf] = select.value;
+    else this._filters[media] = { ...this._filters[media], [key]: select.value };
+    this._afterFilter();
+    root.querySelector(sortOf ? '[data-sort-of]' : `[data-filter="${key}"]`)?.focus({ preventScroll: true });
+  }
+
+  _afterFilter() {
+    this._list.shown = 0;
+    this._render(true);
+    if (this._panel?.mode === 'pick') {
+      this._pickFilter();
+      this._renderPanel();
+    }
   }
 
   /* The score of an anime or manga: a button that opens the score dialog, with the score or "Rate". */
@@ -1219,7 +1585,7 @@ class AnimeTrackerCard extends HTMLElement {
     )}" title="${esc(label)}">★ ${scored ? esc(Number(item.score)) : esc(t.rate_add)}</button>`;
   }
 
-  _listItem(kind, item, fmt) {
+  _listItem(kind, item, fmt, byTaste = false) {
     const t = fmt.t;
     const url = httpsUrl(item.url);
     const picture = httpsUrl(item.picture);
@@ -1236,6 +1602,7 @@ class AnimeTrackerCard extends HTMLElement {
       else if (item.media_type === 'movie') progress = t.movie;
     }
     const score = this._rateButton(kind, item, t);
+    const facts = [Number(item.mean) > 0 ? fill(t.average, { n: fmt.number(Number(item.mean), 2) }) : '', this._genresText(item, fmt)].filter(Boolean).join(' · ');
     return `
       <div class="item">
         <a class="cover" href="${esc(url)}" target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">${
@@ -1243,9 +1610,14 @@ class AnimeTrackerCard extends HTMLElement {
         }</a>
         <div class="body">
           <a class="name" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
+          ${(byTaste && this._whyButton(item, fmt)) || (facts ? `<div class="genres">${esc(facts)}</div>` : '')}
           <div class="meta">${progress ? `<span>${esc(progress)}</span>` : ''}${score}${this._statusSelect(kind, item, t)}</div>
         </div>
       </div>`;
+  }
+
+  _genresText(item, fmt) {
+    return (Array.isArray(item.genres) ? item.genres : []).map((name) => fmt.genre(name)).join(', ');
   }
 
   async _fetchList(want) {
@@ -1292,6 +1664,10 @@ class AnimeTrackerCard extends HTMLElement {
   _onChange(event) {
     const select = event.composedPath().find((el) => el instanceof HTMLSelectElement && el.classList.contains('status'));
     if (!select || select.disabled) return;
+    if (select.classList.contains('pick')) {
+      this._onPick(select);
+      return;
+    }
     if (select.value === REMOVE) {
       // Nothing has changed yet, so the picker shows the real status again; the dialog asks first.
       select.value = [...select.options].find((option) => option.defaultSelected)?.value ?? '';
@@ -1539,6 +1915,30 @@ class AnimeTrackerCard extends HTMLElement {
       this._render(true);
       return;
     }
+    if (action === 'list-filter') {
+      list.open = !list.open;
+      this._render(true);
+      this._main.querySelector('.filter-btn')?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === 'filter-clear') {
+      this._filters[button.dataset.media] = { ...NO_FILTER };
+      this._afterFilter();
+      return;
+    }
+    if (action === 'season-sort') {
+      this._seasonSort = button.dataset.sort;
+      this._render(true);
+      return;
+    }
+    if (action === 'step-back') {
+      this._stepBack(button.dataset.kind, Number(button.dataset.id));
+      return;
+    }
+    if (action === 'why') {
+      this._openWhy(Number(button.dataset.id));
+      return;
+    }
     if (action === 'rate-score') {
       this._saveScore(Number(button.dataset.score));
       return;
@@ -1611,11 +2011,13 @@ class AnimeTrackerCard extends HTMLElement {
       const result = await this._hass.callService(DOMAIN, 'add_episode', this._serviceData({ anime_id: id, count: 1 }), undefined, true, true);
       const response = result?.response;
       const completed = response?.status === 'completed' && (before.status !== 'completed' || before.is_rewatching);
-      const message = completed
-        ? fill(t.completed_toast, { title: item.title })
-        : fill(t.watched_toast, { title: item.title, n: response?.episodes ?? before.episodes + 1 });
-      this._toast(message, { text: t.undo, action: () => this._undo(id, before) });
-      if (completed && !(Number(response?.score) > 0)) this._openRating('anime', item, true);
+      if (!completed) this._keepStep(`a${id}`, before);
+      else {
+        // It leaves the Watching list, and the button to take it back with it.
+        this._dropSteps(`a${id}`);
+        this._toast(fill(t.completed_toast, { title: item.title }), { text: t.undo, action: () => this._undo(id, before, true) });
+        if (!(Number(response?.score) > 0)) this._openRating('anime', item, true);
+      }
     } catch (err) {
       // Home Assistant shows the error itself.
     } finally {
@@ -1640,14 +2042,12 @@ class AnimeTrackerCard extends HTMLElement {
       const result = await this._hass.callService(DOMAIN, 'add_chapter', this._serviceData({ manga_id: id, count: 1 }), undefined, true, true);
       const response = result?.response;
       const completed = response?.status === 'completed' && (before.status !== 'completed' || before.is_rereading);
-      const message = completed
-        ? fill(t.manga_completed_toast, { title: item.title })
-        : fill(t.chapter_toast, { title: item.title, n: response?.chapters ?? before.chapters + 1 });
-      this._toast(message, {
-        text: t.undo,
-        action: () => this._undoManga(id, before),
-      });
-      if (completed && !(Number(response?.score) > 0)) this._openRating('manga', item, true);
+      if (!completed) this._keepStep(`m${id}`, before);
+      else {
+        this._dropSteps(`m${id}`);
+        this._toast(fill(t.manga_completed_toast, { title: item.title }), { text: t.undo, action: () => this._undoManga(id, before, true) });
+        if (!(Number(response?.score) > 0)) this._openRating('manga', item, true);
+      }
     } catch (err) {
       // Home Assistant shows the error itself.
     } finally {
@@ -1656,8 +2056,8 @@ class AnimeTrackerCard extends HTMLElement {
     }
   }
 
-  async _undoManga(id, before) {
-    if (!this._hass) return;
+  async _undoManga(id, before, say = false) {
+    if (!this._hass) return false;
     const t = strings(this._hass.locale?.language);
     try {
       await this._hass.callService(
@@ -1665,9 +2065,11 @@ class AnimeTrackerCard extends HTMLElement {
         'set_manga_list_status',
         this._serviceData({ manga_id: id, status: before.status, chapters: before.chapters, volumes: before.volumes, is_rereading: before.is_rereading })
       );
-      this._toast(t.undone);
+      if (say) this._toast(t.undone);
+      return true;
     } catch (err) {
       // Home Assistant shows the error itself.
+      return false;
     }
   }
 
@@ -1688,8 +2090,8 @@ class AnimeTrackerCard extends HTMLElement {
     }
   }
 
-  async _undo(id, before) {
-    if (!this._hass) return;
+  async _undo(id, before, say = false) {
+    if (!this._hass) return false;
     const t = strings(this._hass.locale?.language);
     try {
       await this._hass.callService(
@@ -1697,9 +2099,11 @@ class AnimeTrackerCard extends HTMLElement {
         'set_list_status',
         this._serviceData({ anime_id: id, status: before.status, episodes: before.episodes, is_rewatching: before.is_rewatching })
       );
-      this._toast(t.undone);
+      if (say) this._toast(t.undone);
+      return true;
     } catch (err) {
       // Home Assistant shows the error itself.
+      return false;
     }
   }
 
@@ -1808,16 +2212,10 @@ class AnimeTrackerCard extends HTMLElement {
     this._panel =
       mode === 'search'
         ? { mode, media: mangaOn && this._list.media === 'manga' ? 'manga' : 'anime', mangaOn, query: '', items: null, loading: false, failed: false, seq: 0 }
-        : { mode, source: 'plan', pool: [], queue: [], current: null, loading: false, failed: false, busy: false, seq: 0 };
+        : { mode, source: 'plan', all: [], pool: [], queue: [], current: null, loading: false, failed: false, busy: false, seq: 0 };
     this._dialog.classList.toggle('wide', mode === 'search');
     this._renderPanel();
-    if (!this._dialog.open) {
-      try {
-        this._dialog.showModal();
-      } catch (err) {
-        this._dialog.show();
-      }
-    }
+    this._showDialog();
     if (mode === 'search') this._dialog.querySelector('.search-input')?.focus();
     else {
       this._dialog.querySelector('.panel')?.focus();
@@ -1825,9 +2223,70 @@ class AnimeTrackerCard extends HTMLElement {
     }
   }
 
+  _showDialog() {
+    if (this._dialog.open) return;
+    try {
+      this._dialog.showModal();
+    } catch (err) {
+      this._dialog.show();
+    }
+  }
+
+  /* Why an anime fits your taste: what you usually give its genres. */
+  _openWhy(id) {
+    const list = this._list.data?.media === 'anime' && Array.isArray(this._list.data.items) ? this._list.data.items : [];
+    const item = [...this._season, ...list].find((entry) => Number(entry.id) === id && Array.isArray(entry.why));
+    if (!item || !this._taste || !this._hass) return;
+    this._rating = null;
+    this._panel = { mode: 'why', item, taste: this._taste };
+    this._dialog.classList.remove('wide');
+    this._renderPanel();
+    this._showDialog();
+    this._dialog.querySelector('.panel')?.focus();
+  }
+
+  _renderWhy({ item, taste }) {
+    const fmt = this._fmt || new Fmt(this._hass);
+    const t = fmt.t;
+    const usual = Number(taste.mean) || 0;
+    const known = (name) => taste.genres?.[name];
+    const rows = [...(item.genres || [])]
+      .sort((a, b) => (known(b)?.mean ?? 0) - (known(a)?.mean ?? 0))
+      .map((name) => {
+        const genre = known(name);
+        const mean = genre ? fmt.number(Number(genre.mean), 1) : '–';
+        const count = genre ? fill(t.why_count, { n: fmt.number(Number(genre.count), 0) }) : t.why_new;
+        return `<div class="why-row"><span>${esc(fmt.genre(name))}</span><span class="n${item.why.includes(name) ? ' up' : ''}">${
+          item.why.includes(name) ? '♥ ' : ''
+        }${esc(mean)}</span><span class="c">${esc(count)}</span></div>`;
+      })
+      .join('');
+    const picture = httpsUrl(item.picture);
+    this._dialog.setAttribute('aria-label', t.why_title);
+    this._dialog.innerHTML = `
+      <div class="panel" tabindex="-1">
+        <div class="rate-head">
+          ${picture ? `<img class="rate-cover" src="${esc(picture)}" alt="" referrerpolicy="no-referrer">` : ''}
+          <div>
+            <div class="rate-title">${esc(t.why_title)}</div>
+            <div class="rate-sub">${esc(item.title)}</div>
+          </div>
+        </div>
+        <div class="rate-sub">${esc(fill(t.why_intro, { m: fmt.number(usual, 1) }))}</div>
+        <div class="why-list">${rows}</div>
+        ${Number(item.mean) > 0 ? `<div class="rate-sub">${esc(fill(t.why_others, { n: fmt.number(Number(item.mean), 1) }))}</div>` : ''}
+        <div class="rate-actions"><button class="text-btn" data-action="dialog-close">${esc(t.close)}</button></div>
+      </div>`;
+    this._hideBrokenImages(this._dialog);
+  }
+
   _renderPanel() {
     const panel = this._panel;
     if (!panel) return;
+    if (panel.mode === 'why') {
+      this._renderWhy(panel);
+      return;
+    }
     const t = strings(this._hass?.locale?.language);
     if (panel.mode === 'search') {
       const input = this._dialog.querySelector('.search-input');
@@ -1860,8 +2319,15 @@ class AnimeTrackerCard extends HTMLElement {
     let body;
     if (panel.loading) body = `<div class="empty">${esc(t.pick_loading)}</div>`;
     else if (panel.failed) body = `<div class="empty">${esc(t.pick_failed)}</div>`;
+    else if (!item && panel.all.length) body = `<div class="empty">${esc(t.filter_none)}</div>`;
     else if (!item) body = `<div class="empty">${esc(panel.source === 'plan' ? t.pick_empty_plan : t.pick_empty_suggested)}</div>`;
     else body = this._pickCard(item, t);
+    const fmt = this._fmt || new Fmt(this._hass);
+    const filtered = Object.values(this._filters.anime).some(Boolean);
+    const filters =
+      !panel.loading && panel.all.length
+        ? `${this._filterSelects('anime', panel.all, fmt)}${filtered ? this._filterLine('anime', panel.pool.length, panel.all.length, fmt) : ''}`
+        : '';
     const busy = panel.busy ? 'disabled' : '';
     const buttons =
       item && !panel.loading
@@ -1872,6 +2338,7 @@ class AnimeTrackerCard extends HTMLElement {
     this._dialog.innerHTML = `
       <div class="panel" tabindex="-1">
         <div class="panel-head"><div class="rate-title">${esc(t.pick)}</div>${sources}</div>
+        ${filters}
         ${body}
         <div class="rate-actions"><button class="text-btn" data-action="dialog-close">${esc(t.close)}</button>${buttons}</div>
       </div>`;
@@ -1891,6 +2358,7 @@ class AnimeTrackerCard extends HTMLElement {
         <div class="pick-body">
           <a class="pick-title" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>
           <div class="meta">${esc(this._animeFacts(item, fmt).join(' · '))}</div>
+          ${this._genresText(item, fmt) ? `<div class="meta">${esc(this._genresText(item, fmt))}</div>` : ''}
           ${
             stream
               ? `<div class="meta"><a class="stream" href="${esc(httpsUrl(stream.url))}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:play-circle-outline"></ha-icon>${esc(
@@ -2026,7 +2494,7 @@ class AnimeTrackerCard extends HTMLElement {
     const panel = this._panel;
     if (!panel || panel.mode !== 'pick' || !this._hass) return;
     const seq = (panel.seq += 1);
-    Object.assign(panel, { source, loading: true, failed: false, busy: false, current: null, pool: [], queue: [] });
+    Object.assign(panel, { source, loading: true, failed: false, busy: false, current: null, all: [], pool: [], queue: [] });
     this._renderPanel();
     try {
       const result =
@@ -2036,15 +2504,23 @@ class AnimeTrackerCard extends HTMLElement {
       if (this._panel !== panel || panel.seq !== seq) return;
       let items = Array.isArray(result?.response?.items) ? result.response.items : [];
       if (source === 'plan') items = items.filter((item) => item.airing !== 'not_yet_aired');
-      panel.pool = items;
-      panel.queue = shuffle(items.slice());
-      panel.current = panel.queue.shift() || null;
+      panel.all = items;
+      this._pickFilter();
     } catch (err) {
       if (this._panel !== panel || panel.seq !== seq) return;
       panel.failed = true;
     }
     panel.loading = false;
     this._renderPanel();
+  }
+
+  /* The tips that pass the filter; the one shown stays when it still fits. */
+  _pickFilter() {
+    const panel = this._panel;
+    panel.pool = panel.all.filter((item) => passes('anime', item, this._filters.anime));
+    if (!panel.pool.includes(panel.current)) panel.current = null;
+    panel.queue = shuffle(panel.pool.filter((item) => item !== panel.current));
+    panel.current ||= panel.queue.shift() || null;
   }
 
   _pickNext() {
@@ -2083,7 +2559,8 @@ class AnimeTrackerCard extends HTMLElement {
       new CustomEvent('hass-notification', {
         bubbles: true,
         composed: true,
-        detail: action ? { message, action, duration: 8000 } : { message },
+        // One message at a time: with the same id, a new one takes the place of the one before.
+        detail: { id: DOMAIN, message, ...(action ? { action, duration: 8000 } : {}) },
       })
     );
   }

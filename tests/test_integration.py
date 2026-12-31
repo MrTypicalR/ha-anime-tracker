@@ -215,6 +215,52 @@ async def test_get_list(hass: HomeAssistant, client) -> None:
         )
 
 
+def scored_list() -> list[AnimeEntry]:
+    """Enough scores to work out a taste: Action high, Romance low."""
+    high = [AnimeEntry(id=100 + i, title=f"High {i}", list_status="completed", score=9, genres=("Action",)) for i in range(8)]
+    low = [AnimeEntry(id=200 + i, title=f"Low {i}", list_status="completed", score=6, genres=("Romance",)) for i in range(8)]
+    planned = [
+        AnimeEntry(id=300, title="Planned", list_status="plan_to_watch", genres=("Action", "Drama"), mean=8.0,
+                   season="fall 2020", episode_minutes=24),
+    ]
+    return [*high, *low, *planned]
+
+
+async def test_taste(hass: HomeAssistant, client) -> None:
+    """The season and My list say what fits your taste, once there are enough scores."""
+    client["async_get_list"].side_effect = scored_list
+    client["async_get_season"].side_effect = lambda year, season: [
+        AnimeEntry(id=30, title="Love story", on_list=False, season=LABEL, media_type="tv", genres=("Romance",)),
+        AnimeEntry(id=31, title="Fight", on_list=False, season=LABEL, media_type="tv", genres=("Action",)),
+    ]
+    await setup_entry(hass)
+    attributes = hass.states.get("sensor.anime_tracker_this_season").attributes
+    love, fight = attributes["items"]
+    assert love["match"] < 0 < fight["match"]
+    assert (love["why"], fight["why"]) == ([], ["Action"])
+    assert attributes["taste"]["count"] == 16
+    assert attributes["taste"]["genres"]["Action"] == {"count": 8, "mean": 9}
+    response = await hass.services.async_call(
+        DOMAIN, "get_list", {"status": "plan_to_watch"}, blocking=True, return_response=True
+    )
+    item = response["items"][0]
+    assert (item["genres"], item["mean"], item["season"], item["why"]) == (["Action", "Drama"], 8.0, "fall 2020", ["Action"])
+    assert response["taste"]["mean"] == 7.5
+
+
+async def test_no_taste_without_scores(hass: HomeAssistant, client) -> None:
+    """With hardly any scores nothing is said about your taste, and everything else works."""
+    await setup_entry(hass)
+    attributes = hass.states.get("sensor.anime_tracker_this_season").attributes
+    assert attributes["taste"] is None
+    assert all(item["match"] is None and item["why"] == [] for item in attributes["items"])
+    response = await hass.services.async_call(
+        DOMAIN, "get_list", {"media": "manga", "status": "plan_to_read"}, blocking=True, return_response=True
+    )
+    assert response["taste"] is None
+    assert response["items"][0]["genres"] == []
+
+
 async def test_get_list_without_manga(hass: HomeAssistant, client) -> None:
     """With manga switched off, asking for manga is refused."""
     await setup_entry(hass, manga=False)

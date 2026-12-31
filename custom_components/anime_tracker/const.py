@@ -55,6 +55,8 @@ UPCOMING_LIMIT: Final = 40
 # How often the anime of this season are fetched again, and how many that are not on your list are kept.
 SEASON_REFRESH: Final = timedelta(hours=12)
 SEASON_LIMIT: Final = 30
+# Less popular anime of this season that are kept too, because they fit your taste.
+SEASON_TASTE_LIMIT: Final = 15
 # New seasons: this season and the next ones are asked from AniList twice a day.
 NEW_SEASONS_REFRESH: Final = timedelta(hours=12)
 NEW_SEASONS_AHEAD: Final = 3

@@ -35,7 +35,7 @@ ANILIST_CHUNK = 50
 
 ANIME_FIELDS = (
     "num_episodes,status,media_type,main_picture,alternative_titles,broadcast,"
-    "average_episode_duration,mean,start_season"
+    "average_episode_duration,mean,start_season,genres"
 )
 LIST_FIELDS = (
     "list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched,"
@@ -43,7 +43,7 @@ LIST_FIELDS = (
 )
 SIMPLE_LIST_FIELDS = f"list_status,{ANIME_FIELDS}"
 USER_FIELDS = "anime_statistics,picture"
-MANGA_FIELDS = "num_chapters,num_volumes,status,media_type,main_picture,alternative_titles,mean"
+MANGA_FIELDS = "num_chapters,num_volumes,status,media_type,main_picture,alternative_titles,mean,genres"
 MANGA_LIST_FIELDS = (
     "list_status{status,score,num_chapters_read,num_volumes_read,is_rereading,num_times_reread,"
     f"updated_at,start_date,finish_date}},{MANGA_FIELDS}"

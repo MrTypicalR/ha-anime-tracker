@@ -50,12 +50,13 @@ from .models import (
     AnimeEntry,
     MangaEntry,
     by_status,
-    card_item,
     chapter_update,
-    manga_card_item,
+    list_item,
+    manga_list_item,
     manga_search_item,
     progress_update,
     search_item,
+    taste_of,
 )
 
 _BASE = {
@@ -271,7 +272,10 @@ async def _async_remove_manga(call: ServiceCall) -> None:
 
 
 async def _async_get_list(call: ServiceCall) -> ServiceResponse:
-    """The anime or manga under one status of the list, the most recently updated first, with the count per status."""
+    """The anime or manga under one status of the list, the most recently updated first, with the count per status.
+
+    Anime also get how well they fit your taste; the taste itself is in the response too.
+    """
     data = call.data
     coordinator = _coordinator(call.hass, data.get(ATTR_CONFIG_ENTRY_ID))
     status: str = data[ATTR_STATUS]
@@ -285,10 +289,11 @@ async def _async_get_list(call: ServiceCall) -> ServiceResponse:
             )
         if not coordinator.manga_enabled:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="manga_off")
+        taste = None
         # Empty while the manga list could not be fetched; the next update fills it in.
         manga = coordinator.data.manga if coordinator.data is not None else None
         books = list((manga or {}).values())
-        items = [manga_card_item(entry, english) for entry in by_status(books, status)]
+        items = [manga_list_item(entry, english) for entry in by_status(books, status)]
         counts = {key: len(by_status(books, key)) for key in MANGA_STATUSES}
     else:
         if status not in LIST_STATUSES:
@@ -298,9 +303,16 @@ async def _async_get_list(call: ServiceCall) -> ServiceResponse:
                 translation_placeholders={"status": status},
             )
         shows = list(coordinator.data.entries.values()) if coordinator.data is not None else []
-        items = [card_item(entry, english) for entry in by_status(shows, status)]
+        taste = taste_of(shows)
+        items = [list_item(entry, english, taste) for entry in by_status(shows, status)]
         counts = {key: len(by_status(shows, key)) for key in LIST_STATUSES}
-    return {"media": data[ATTR_MEDIA], "status": status, "counts": counts, "items": items}
+    return {
+        "media": data[ATTR_MEDIA],
+        "status": status,
+        "counts": counts,
+        "taste": taste.as_dict() if taste is not None else None,
+        "items": items,
+    }
 
 
 async def _async_search(call: ServiceCall) -> ServiceResponse:

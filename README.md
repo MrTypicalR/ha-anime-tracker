@@ -24,6 +24,11 @@ premieres and a weekly and yearly overview.
 - **Manga** (optional, on by default): Reading (with the list the card uses), Manga completed and Plan to read.
 - **This season** (optional, on by default): the most popular anime that start this season, and which of them
   are on your list.
+- **Your taste**: from the scores you gave, the integration works out which genres you like more or less than
+  usual, and sorts This season by it (or by popularity, whichever you choose). A genre with only a few scores
+  counts for less, and the average score on MyAnimeList counts a little too. A heart names the genres that make
+  an anime fit; press it to see what you usually give them. You need at least 10 anime with a score. This is
+  worked out in your own Home Assistant.
 - **New seasons** (optional, on by default): sequels and new seasons of anime you completed or are watching,
   from this season and the next two, as AniList lists them. A season already on your Plan to watch list is
   still shown; one you are watching, completed or dropped is not.
@@ -46,18 +51,20 @@ premieres and a weekly and yearly overview.
   Watching and completes it after the last episode), `anime_tracker.set_list_status`,
   `anime_tracker.add_chapter` (the same for manga chapters), `anime_tracker.set_manga_list_status`,
   `anime_tracker.remove_anime` and `anime_tracker.remove_manga` (take it off your list on MyAnimeList, with your
-  progress and score; this cannot be undone), `anime_tracker.get_list` (gives one part of your anime or manga list, with the number under each status),
+  progress and score; this cannot be undone), `anime_tracker.get_list` (gives one part of your anime or manga list, with genres and
+  scores, and the number under each status),
   `anime_tracker.search` (anime or manga by title, with your status for what is on your list) and
   `anime_tracker.get_suggestions` (what MyAnimeList suggests for you, leaving out what is on your list).
 - **Dashboard card** `custom:anime-tracker-card`, loaded by the integration itself: covers, progress bars, a
-  +1 button with undo, coming broadcasts, what you read, this season (with a button to put an anime on Plan to
+  +1 button (with a small button under it to take it back), coming broadcasts, what you read, this season (with a button to put an anime on Plan to
   watch) and statistics. Every anime and manga has a status picker (Watching, Completed, On hold, Dropped,
   Plan to watch), with undo. The last choice, Remove, takes it off your list, after asking first. Under My list you see the rest of your list (Plan to watch, On hold, Dropped,
-  Completed, and the same for manga), the most recently changed first. When you finish an anime or manga
+  Completed, and the same for manga), the most recently changed first. Filter it by genre, length, type and
+  score, and sort it by your taste, average score, your own score, length, season or title. When you finish an anime or manga
   without a score, the card asks for one (1 to 10, or Later). Every anime and manga has a ★ button to give,
   change or remove your score. A search button finds any anime or manga and puts it on Plan to watch or Plan to
   read. A dice button answers "What to watch?" with a random anime from Plan to watch (only what is already
-  out) or from the suggestions, with buttons to start watching it. New seasons show with their start date.
+  out) or from the suggestions, with buttons to start watching it; it uses the same filter. New seasons show with their start date.
   Long anime you are behind on show the catch-up estimate. On 31 December and through January the card shows
   your year overview. It follows your theme and language (English and Dutch).
 - **Broadcast times and streaming links from [AniList](https://anilist.co)** (optional). Only the MyAnimeList
@@ -109,6 +116,7 @@ title: Anime          # optional; empty hides it
 max_items: 12         # titles under Watching
 upcoming_days: 7      # days under Coming up
 season_items: 12      # anime under This season (those on your list come first)
+season_sort: taste    # or popular; you can switch in the card too
 show_stats: true
 show_watching: true
 show_upcoming: true

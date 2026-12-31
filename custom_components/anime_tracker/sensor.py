@@ -20,7 +20,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SEASON_LIMIT, UPCOMING_LIMIT, UPCOMING_WINDOW
+from .const import DOMAIN, SEASON_LIMIT, SEASON_TASTE_LIMIT, UPCOMING_LIMIT, UPCOMING_WINDOW
 from .coordinator import MyAnimeListConfigEntry, MyAnimeListCoordinator
 from .entity import MyAnimeListEntity
 from .models import (
@@ -39,6 +39,7 @@ from .models import (
     episodes_watched,
     mean_score,
     status_counts,
+    taste_of,
     upcoming_airings,
     upcoming_item,
     watching_sorted,
@@ -162,6 +163,7 @@ def _season_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
     season = coordinator.data.season
     if season is None:
         return {"items": []}
+    taste = taste_of(coordinator.data.entries.values())
     return {
         "season": season.season,
         "year": season.year,
@@ -173,7 +175,10 @@ def _season_attrs(coordinator: MyAnimeListCoordinator) -> dict[str, Any]:
             season.season,
             coordinator.prefer_english,
             SEASON_LIMIT,
+            taste,
+            SEASON_TASTE_LIMIT,
         ),
+        "taste": taste.as_dict() if taste is not None else None,
         "config_entry_id": coordinator.config_entry.entry_id,
     }
 
@@ -364,6 +369,7 @@ class MyAnimeListSensor(MyAnimeListEntity, SensorEntity):
             "most_watched",
             "top_rated",
             "previous",
+            "taste",
         }
     )
 

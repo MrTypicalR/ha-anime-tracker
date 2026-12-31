@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   Preview of the MyAnimeList card with made-up data, outside Home Assistant.
-  Open this file in a browser. ha-card and ha-icon are simple stand-ins, so icons show as squares.
+  Open this file in a browser. ha-card and ha-icon are simple stand-ins; an icon without a path below shows as a square.
 -->
 <html lang="nl">
 <head>
@@ -47,8 +47,24 @@
         'box-shadow:0 0 0 1px var(--divider-color);color:var(--primary-text-color)}</style><slot></slot>';
     }
   });
+  const ICONS = {
+    'mdi:undo': 'M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z',
+    'mdi:heart': 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z',
+    'mdi:filter-variant': 'M6,13H18V11H6M3,6V8H21V6M10,18H14V16H10V18Z',
+    'mdi:magnify': 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
+    'mdi:play-circle-outline': 'M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M10,16.5L16,12L10,7.5V16.5Z',
+    'mdi:television-play': 'M21,3H3C1.89,3 1,3.89 1,5V17A2,2 0 0,0 3,19H8V21H16V19H21A2,2 0 0,0 23,17V5C23,3.89 22.1,3 21,3M21,17H3V5H21M16,11L9,15V7',
+    'mdi:bookmark-plus-outline': 'M17,18V5H7V18L12,15.82L17,18M17,3A2,2 0 0,1 19,5V21L12,18L5,21V5C5,3.89 5.9,3 7,3H17M11,7H13V9H15V11H13V13H11V11H9V9H11V7Z',
+    'mdi:dice-5-outline': 'M19 5V19H5V5H19M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M7.5 6C6.7 6 6 6.7 6 7.5S6.7 9 7.5 9 9 8.3 9 7.5 8.3 6 7.5 6M16.5 15C15.7 15 15 15.7 15 16.5C15 17.3 15.7 18 16.5 18C17.3 18 18 17.3 18 16.5C18 15.7 17.3 15 16.5 15M16.5 6C15.7 6 15 6.7 15 7.5S15.7 9 16.5 9C17.3 9 18 8.3 18 7.5S17.3 6 16.5 6M12 10.5C11.2 10.5 10.5 11.2 10.5 12S11.2 13.5 12 13.5 13.5 12.8 13.5 12 12.8 10.5 12 10.5M7.5 15C6.7 15 6 15.7 6 16.5C6 17.3 6.7 18 7.5 18S9 17.3 9 16.5C9 15.7 8.3 15 7.5 15Z',
+  };
   customElements.define('ha-icon', class extends HTMLElement {
     connectedCallback() {
+      const path = ICONS[this.getAttribute('icon')];
+      if (path) {
+        Object.assign(this.style, { display: 'inline-flex', width: 'var(--mdc-icon-size, 24px)', height: 'var(--mdc-icon-size, 24px)' });
+        this.innerHTML = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="${path}"/></svg>`;
+        return;
+      }
       Object.assign(this.style, { display: 'inline-block', width: 'var(--mdc-icon-size, 24px)', height: 'var(--mdc-icon-size, 24px)',
         borderRadius: '30%', background: 'currentColor', opacity: '0.4' });
     }
@@ -147,6 +163,23 @@
     { id: 40028, title: 'Shingeki no Kyojin: The Final Season', media_type: 'tv', total: 16, mean: 8.8, season: 'winter 2021', picture: cover('1000/110531') },
     { id: 47917, title: 'Bocchi the Rock!', media_type: 'tv', total: 12, mean: 8.8, season: 'fall 2022', picture: null },
   ].map((a) => ({ ...a, url: `https://myanimelist.net/anime/${a.id}`, airing: 'finished_airing', status: null, score: null, watched: 0, rewatching: false, streaming: [] }));
+  // Made-up taste: what the integration works out from the scores on the list.
+  const taste = { count: 212, mean: 7.9, genres: Object.fromEntries(Object.entries({
+    Action: [120, 8.3], Fantasy: [84, 8.2], Drama: [60, 8.4], Adventure: [70, 8.1], Comedy: [90, 7.7], Romance: [40, 7.2],
+    'Slice of Life': [22, 7.1], Mystery: [15, 8.6], Shounen: [75, 8.5], 'Sci-Fi': [31, 8.0], School: [44, 7.4], Sports: [2, 9.0],
+  }).map(([name, [count, mean]]) => [name, { count, mean }])) };
+  const GENRES = [['Action', 'Shounen', 'Fantasy'], ['Drama', 'Mystery'], ['Comedy', 'Romance', 'School'], ['Adventure', 'Fantasy'],
+    ['Slice of Life', 'Comedy'], ['Sci-Fi', 'Action', 'Drama'], ['Sports', 'School', 'Shounen']];
+  const fits = (item, i) => {
+    const genres = item.genres || GENRES[i % GENRES.length];
+    const weight = (g) => (taste.genres[g] ? ((taste.genres[g].mean - taste.mean) * taste.genres[g].count) / (taste.genres[g].count + 10) : 0);
+    const mean = item.mean === undefined ? 6.4 + ((i * 7) % 25) / 10 : item.mean;
+    return Object.assign(item, { genres, mean, season: item.season || `${['winter', 'spring', 'summer', 'fall'][i % 4]} ${2012 + (i % 14)}`, minutes: 24,
+      match: genres.reduce((sum, g) => sum + weight(g), 0) + (mean ? 0.3 * (mean - 7.5) : 0),
+      why: genres.filter((g) => weight(g) > 0.05 && taste.genres[g].count >= 3).sort((a, b) => weight(b) - weight(a)).slice(0, 2) });
+  };
+  [...others, ...watching, ...season, ...suggestions].forEach(fits);
+  moreManga.concat(manga).forEach((m, i) => Object.assign(m, { genres: GENRES[(i + 1) % GENRES.length], mean: 8.4 - i / 10 }));
   const allAnime = () => [...watching, ...others];
   const allManga = () => [...manga, ...moreManga];
   const shownUnder = (e, s) => (e.status === 'completed' && (e.rewatching || e.rereading) ? s === 'watching' || s === 'reading' : e.status === s);
@@ -177,7 +210,7 @@
     add('reading', 'sensor.anime_tracker_aan_het_lezen', reading.length, { items: reading, config_entry_id: 'abc' });
     add('plan_to_read', 'sensor.anime_tracker_plan_to_read', allManga().filter((e) => shownUnder(e, 'plan_to_read')).length);
     add('season', 'sensor.anime_tracker_dit_seizoen', 'winter 2027', {
-      season: 'winter', year: 2027, url: 'https://myanimelist.net/anime/season/2027/winter', items: empty ? [] : season, config_entry_id: 'abc' });
+      season: 'winter', year: 2027, url: 'https://myanimelist.net/anime/season/2027/winter', items: empty ? [] : season, taste: empty ? null : taste, config_entry_id: 'abc' });
     for (const item of newSeasons) {
       const mine = allAnime().find((a) => a.id === item.id);
       item.status = mine ? mine.status : null;
@@ -232,6 +265,7 @@
           const statuses = data.media === 'manga'
             ? ['reading', 'completed', 'on_hold', 'dropped', 'plan_to_read'] : ['watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch'];
           return { context: {}, response: { media: data.media, status: data.status,
+            taste: data.media === 'manga' ? null : taste,
             counts: Object.fromEntries(statuses.map((s) => [s, pool.filter((e) => shownUnder(e, s)).length])),
             items: pool.filter((e) => shownUnder(e, data.status)) } };
         }
